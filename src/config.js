@@ -159,7 +159,7 @@ export const DEFAULTS = {
   },
   smtc: {
     url: 'http://127.0.0.1:5000',
-    pollIntervalMs: 2000,
+    pollIntervalMs: 750,
     bridge: {
       managed: true,
       port: 5000,
@@ -178,7 +178,7 @@ export const DEFAULTS = {
     sortBy: 'title',
     minScore: 40,
     durationToleranceMs: 8000,
-    searchTimeoutMs: 6000,
+    searchTimeoutMs: 4500,
     collectAlternatives: true,
     fallback: {
       enabled: false,

@@ -5,6 +5,18 @@ All notable changes to Chorus are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] — 2026-12-05
+
+### Fixed
+
+- **QQ Music lyrics search restored.** Switched primary search from the timed-out legacy `search_for_qq_cp` endpoint to `u6.y.qq.com/cgi-bin/musicu.fcg` with `smartbox_new.fcg` fallback.
+- **Much faster lyrics lookup.** Restored the 2-query cap on CJK providers, added a shared per-provider timeout budget that stops retrying unreachable hosts, reused LRCLIB lyrics directly from `/api/search`, added a ~1s grace-window race once a strong match arrives, parallelized syllable karaoke upgrades, and lowered default SMTC poll interval to `750 ms`.
+
+### Changed
+
+- **Sky Blue swatch placed first** in both the setup wizard and Application settings to match the default blue theme.
+- **Rewrote READMEs** in English, Simplified Chinese, and Traditional Chinese for v1.5.
+
 ## [1.5.0] — 2026-12-05
 
 ### Added

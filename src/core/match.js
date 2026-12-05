@@ -251,9 +251,20 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
 
   const errors = [];
   const candidates = [];
+  const acceptScore = Number(settings.acceptScore ?? 75);
+  const searchTimeoutMs = Number(settings.searchTimeoutMs ?? 4500);
+  const graceMs = Math.min(1200, Math.max(400, Math.round(searchTimeoutMs * 0.25)));
 
-  // Run providers concurrently so a slow one cannot delay the whole lookup;
-  // per-provider timeouts keep the worst case bounded.
+  let graceTimer = null;
+  let resolveGrace = null;
+  const gracePromise = new Promise((resolve) => {
+    resolveGrace = resolve;
+  });
+  let strongMatchSeen = false;
+
+  // Run providers concurrently so a slow one cannot delay the whole lookup.
+  // Once any provider finds a strong acceptable match, give remaining peers a short
+  // grace window to finish and compete rather than stalling on a slow/blocked source.
   const tasks = order.map(async (id) => {
     const provider = registry.get(id);
     try {
@@ -289,15 +300,27 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
         candidate.titleScore = scored.breakdown.title;
         candidates.push(candidate);
         hooks.onCandidate?.(candidate);
+
+        if (
+          !strongMatchSeen &&
+          candidate.score >= acceptScore &&
+          isCandidateAcceptable(candidate, track, settings)
+        ) {
+          strongMatchSeen = true;
+          graceTimer = setTimeout(() => resolveGrace?.(), graceMs);
+        }
       }
     } catch (err) {
       errors.push(`${providerLabel(id)}: ${err.message}`);
     }
   });
 
-  await Promise.all(tasks);
+  try {
+    await Promise.race([Promise.all(tasks), gracePromise]);
+  } finally {
+    if (graceTimer) clearTimeout(graceTimer);
+  }
 
-  const acceptScore = Number(settings.acceptScore ?? 75);
   const preferred = settings.preferredProvider ?? null;
   const fallback = settings.fallback ?? {};
 
@@ -537,16 +560,26 @@ async function preferSyllableTiming(result, registry, track, settings = {}) {
     })
     .sort(compareCandidates);
 
-  for (const candidate of candidates.slice(0, 2)) {
-    const provider = registry.get(candidate.provider);
-    let body;
-    try {
-      body = await provider.fetchLyrics(candidate, track, settings);
-    } catch {
-      continue;
-    }
-    if (!body) continue;
-    const merged = { ...candidate, ...body };
+  const syllableSettings = {
+    ...settings,
+    searchTimeoutMs: Math.min(Number(settings.searchTimeoutMs ?? 4500), 2500),
+  };
+
+  const fetched = await Promise.all(
+    candidates.slice(0, 2).map(async (candidate) => {
+      const provider = registry.get(candidate.provider);
+      try {
+        const body = await provider.fetchLyrics(candidate, track, syllableSettings);
+        if (!body) return null;
+        return { ...candidate, ...body };
+      } catch {
+        return null;
+      }
+    }),
+  );
+
+  for (const merged of fetched) {
+    if (!merged) continue;
     if (!hasSyllableTiming(merged)) continue;
     if (!merged.rawLyric && !merged.rawTranslation) continue;
     const nextAlternatives = (result.alternatives ?? [])

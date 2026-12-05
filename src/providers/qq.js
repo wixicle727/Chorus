@@ -22,30 +22,44 @@ export const qq = {
   headers: { Referer: 'https://y.qq.com/' },
 
   async search(track, settings) {
-    const timeoutMs = settings?.searchTimeoutMs;
+    const budgetMs = Number(settings?.searchTimeoutMs) || 4500;
+    const deadline = Date.now() + budgetMs;
     const queries = buildSearchQueries(track, { limit: 4 });
 
     const seen = new Set();
     const results = [];
-    for (const query of queries) {
+    for (const query of queries.slice(0, 2)) {
+      const remaining = deadline - Date.now();
+      if (remaining < 400) break;
       let list = [];
+      let musicuFailed = false;
       try {
-        list = await this.searchH5(query, timeoutMs);
+        list = await this.searchMusicu(query, remaining);
       } catch {
-        list = [];
+        musicuFailed = true;
       }
-      if (list.length > 0 && list.every((song) => !qqSongKey(song))) {
-        try {
-          list = await this.searchMusicu(query, timeoutMs);
-        } catch {
-          list = [];
+      if (list.length === 0 || list.every((song) => !qqSongKey(song))) {
+        const left = Math.min(deadline - Date.now(), 2000);
+        if (left >= 400) {
+          try {
+            const sb = await this.searchSmartbox(query, left);
+            if (sb.some((song) => qqSongKey(song))) list = sb;
+          } catch {
+            if (musicuFailed) break;
+          }
+        } else if (musicuFailed) {
+          break;
         }
       }
       for (const song of list) {
         const key = qqSongKey(song);
         if (!key || seen.has(key)) continue;
         seen.add(key);
-        const singers = Array.isArray(song.singer) ? song.singer : [];
+        const singers = Array.isArray(song.singer)
+          ? song.singer
+          : song.singer
+            ? [String(song.singer)]
+            : [];
         results.push({
           key,
           title: String(song.songname ?? song.name ?? song.title ?? ''),
@@ -61,6 +75,19 @@ export const qq = {
       if (results.length > 0) break;
     }
     return results;
+  },
+
+  async searchSmartbox(query, timeoutMs) {
+    const text = await getText(
+      withQuery('https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg', {
+        key: query,
+        format: 'json',
+      }),
+      { headers: this.headers, timeoutMs },
+    );
+    const payload = safeJsonParse(text, null);
+    const list = payload?.data?.song?.itemlist;
+    return Array.isArray(list) ? list : [];
   },
 
   async searchH5(query, timeoutMs) {
@@ -84,7 +111,7 @@ export const qq = {
 
   async searchMusicu(query, timeoutMs) {
     const payload = await postJson(
-      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+      'https://u6.y.qq.com/cgi-bin/musicu.fcg',
       {
         comm: { ct: 19, cv: 1859 },
         req: {

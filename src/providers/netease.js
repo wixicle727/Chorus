@@ -12,12 +12,15 @@ export const netease = {
   headers: { Referer: 'https://music.163.com/' },
 
   async search(track, settings) {
-    const timeoutMs = settings?.searchTimeoutMs;
+    const budgetMs = Number(settings?.searchTimeoutMs) || 4500;
+    const deadline = Date.now() + budgetMs;
     const queries = buildSearchQueries(track, { limit: 4, includeArtistOnly: true });
 
     const seen = new Set();
     const results = [];
-    for (const query of queries) {
+    for (const query of queries.slice(0, 2)) {
+      const remaining = deadline - Date.now();
+      if (remaining < 400) break;
       let payload;
       try {
         payload = await getJson(
@@ -27,10 +30,10 @@ export const netease = {
             limit: 12,
             offset: 0,
           }),
-          { headers: this.headers, timeoutMs },
+          { headers: this.headers, timeoutMs: remaining },
         );
       } catch {
-        continue;
+        break;
       }
       const songs = payload?.result?.songs;
       if (!Array.isArray(songs)) continue;

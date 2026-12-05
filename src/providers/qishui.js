@@ -27,12 +27,15 @@ export const qishui = {
   },
 
   async search(track, settings) {
-    const timeoutMs = settings?.searchTimeoutMs;
+    const budgetMs = Number(settings?.searchTimeoutMs) || 4500;
+    const deadline = Date.now() + budgetMs;
     const queries = buildSearchQueries(track, { limit: 4 });
 
     const seen = new Set();
     const results = [];
-    for (const query of queries) {
+    for (const query of queries.slice(0, 2)) {
+      const remaining = deadline - Date.now();
+      if (remaining < 400) break;
       let payload;
       try {
         payload = await getJson(
@@ -42,10 +45,10 @@ export const qishui = {
             cursor: 0,
             count: 12,
           }),
-          { headers: this.headers, timeoutMs },
+          { headers: this.headers, timeoutMs: remaining },
         );
       } catch {
-        continue;
+        break;
       }
       const group = Array.isArray(payload?.result_groups)
         ? payload.result_groups.find((g) => g?.id === 'tracks')
