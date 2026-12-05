@@ -60,6 +60,31 @@ const VERSION_PENALTIES = [
   [new RegExp(`${LATIN_START}(demo|instrumental\\s*version)${LATIN_END}`, 'i'), 1],
 ];
 
+const LANGUAGE_VERSION_PATTERNS = [
+  ['zh', new RegExp(`${LATIN_START}(?:chinese|mandarin|cantonese|cn)\\s*(?:ver\\.?|version)${LATIN_END}|中文版|国语版|國語版|粤语版|粵語版|华语版|華語版`, 'i')],
+  ['ja', new RegExp(`${LATIN_START}(?:japanese|jp|jpn)\\s*(?:ver\\.?|version)${LATIN_END}|日文版|日语版|日語版|日本語(?:\\s*ver\\.?|版)`, 'i')],
+  ['ko', new RegExp(`${LATIN_START}(?:korean|kr|kor)\\s*(?:ver\\.?|version)${LATIN_END}|韩文版|韓文版|韩语版|韓語版`, 'i')],
+  ['en', new RegExp(`${LATIN_START}(?:english|eng|en)\\s*(?:ver\\.?|version)${LATIN_END}|英文版|英语版|英語版`, 'i')],
+  ['es', new RegExp(`${LATIN_START}(?:spanish|esp)\\s*(?:ver\\.?|version)${LATIN_END}|西班牙语版|西班牙語版`, 'i')],
+];
+
+function detectLanguageVersion(title) {
+  const text = String(title ?? '');
+  for (const [lang, pattern] of LANGUAGE_VERSION_PATTERNS) {
+    if (pattern.test(text)) return lang;
+  }
+  return null;
+}
+
+function languageVersionPenalty(candidateTitle, trackTitle) {
+  const candLang = detectLanguageVersion(candidateTitle);
+  const trackLang = detectLanguageVersion(trackTitle);
+  if (candLang === trackLang) return 0;
+  if (!trackLang && candLang) return 2; // Playing original, candidate is "(Chinese Ver.)" etc. -> -6 pts
+  if (trackLang && !candLang) return 1; // Playing "(Chinese Ver.)", candidate is untagged original -> -3 pts
+  return 3; // Playing "(Chinese Ver.)", candidate is "(Japanese Ver.)" -> -9 pts
+}
+
 function versionPenalty(title) {
   const text = String(title ?? '');
   let worst = 0;
@@ -93,7 +118,12 @@ function compareCandidates(a, b) {
  *          `total` is 0..100.
  */
 export function scoreCandidate(candidate, track, settings = {}) {
-  const weights = { title: 0.48, artist: 0.3, duration: 0.18, preference: 0.04 };
+  const hasAlbum = Boolean(String(track?.album ?? '').trim() && String(candidate?.album ?? '').trim());
+  // Balanced weights inspired by AF-Media-Bar (Title ≈ Artist, low Duration weight so
+  // provider duration drift never overrides the right artist, plus Album tie-breaking).
+  const weights = hasAlbum
+    ? { title: 0.4, artist: 0.4, duration: 0.1, album: 0.06, preference: 0.04 }
+    : { title: 0.44, artist: 0.4, duration: 0.12, album: 0, preference: 0.04 };
   const maxToleranceMs = Number(settings.durationToleranceMs ?? 8000);
 
   const wantedTitle = titleForSearch(track.title);
@@ -110,6 +140,7 @@ export function scoreCandidate(candidate, track, settings = {}) {
   const artistScore = wantedArtists.length > 0 ? artistSimilarity(candidate.artist, wantedArtists) : 0.6;
 
   const durScore = durationScore(track.durationMs, candidate.durationMs, maxToleranceMs);
+  const albumScore = hasAlbum ? diceSimilarity(track.album, candidate.album) : 0;
 
   const preferred = settings.preferredProvider;
   const preferenceScore = preferred && candidate.provider === preferred ? 1 : 0.4;
@@ -119,16 +150,16 @@ export function scoreCandidate(candidate, track, settings = {}) {
   const effectiveArtistWeight = candidate.artist ? weights.artist : weights.artist * 0.4;
   const effectiveTitleWeight = candidate.title ? weights.title : 0;
 
-  // An exact title is stronger evidence than a provider's duration, which is routinely
-  // wrong — QQ says 3:48 and NetEase 3:45 for a track the player reports as 4:12. Weighting
-  // the two equally lets a neighbouring song with the right length outrank the right song
-  // ("Bloomy!" scored 80.9 against 78.9 for the exact title), so the duration weight moves
-  // to the title when the title is exact.
-  const durationWeight = exactTitle ? weights.duration - 0.08 : weights.duration;
-  const titleWeight = exactTitle ? effectiveTitleWeight + 0.08 : effectiveTitleWeight;
+  const durationShift = exactTitle ? Math.min(0.04, weights.duration * 0.4) : 0;
+  const durationWeight = weights.duration - durationShift;
+  const titleWeight = effectiveTitleWeight + durationShift;
 
   const total =
-    (titleScore * titleWeight + artistScore * effectiveArtistWeight + durScore * durationWeight + preferenceScore * weights.preference) *
+    (titleScore * titleWeight
+      + artistScore * effectiveArtistWeight
+      + durScore * durationWeight
+      + albumScore * weights.album
+      + preferenceScore * weights.preference) *
     100;
 
   return {
@@ -137,6 +168,7 @@ export function scoreCandidate(candidate, track, settings = {}) {
       title: Math.round(titleScore * 1000) / 1000,
       artist: Math.round(artistScore * 1000) / 1000,
       duration: Math.round(durScore * 1000) / 1000,
+      album: Math.round(albumScore * 1000) / 1000,
       preference: preferenceScore,
     },
   };
@@ -166,8 +198,11 @@ const VERSION_PENALTY_WEIGHT = 3;
  * `scoredFor` reads the total back out of `breakdown` on later passes — leaving
  * them inconsistent would let a demoted candidate pass the accept threshold.
  */
-function applyVersionPenalty(candidate) {
-  const penalty = versionPenalty(candidate.title);
+function applyVersionPenalty(candidate, track = null) {
+  const penalty = Math.max(
+    versionPenalty(candidate.title),
+    track ? languageVersionPenalty(candidate.title, track.title) : 0,
+  );
   candidate.versionPenalty = penalty;
   if (penalty > 0) {
     const deduction = penalty * VERSION_PENALTY_WEIGHT;
@@ -224,6 +259,17 @@ export function isCandidateAcceptable(candidate, track, settings = {}) {
   const titleScore = scored.breakdown.title;
   if (titleScore < MIN_TITLE_SCORE) return false;
   if (titleScore < 0.5 && scored.breakdown.artist < 0.85) return false;
+
+  // Reject same-script wrong-artist collisions on common titles (e.g. "Shangri-La"
+  // by VIXX matching "Shangri La" by LMNT). Cross-script pairs (e.g. "Kenshi Yonezu"
+  // vs "米津玄师") are still allowed because string similarity cannot compare scripts.
+  const wantedArtists = splitArtists(track.artist);
+  if (wantedArtists.length > 0 && candidate.artist && scored.breakdown.artist < 0.25) {
+    const hasCjk = (s) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(String(s ?? ''));
+    const trackCjk = hasCjk(track.artist);
+    const candCjk = hasCjk(candidate.artist);
+    if (trackCjk === candCjk) return false;
+  }
   return true;
 }
 
@@ -252,8 +298,9 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
   const errors = [];
   const candidates = [];
   const acceptScore = Number(settings.acceptScore ?? 75);
-  const searchTimeoutMs = Number(settings.searchTimeoutMs ?? 4500);
-  const graceMs = Math.min(1200, Math.max(400, Math.round(searchTimeoutMs * 0.25)));
+  const searchTimeoutMs = Number(settings.searchTimeoutMs ?? 6000);
+  const graceMs = Math.min(2000, Math.max(1500, Math.round(searchTimeoutMs * 0.3)));
+  const strongThreshold = Math.max(acceptScore, 85);
 
   let graceTimer = null;
   let resolveGrace = null;
@@ -294,16 +341,16 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
         const scored = scoreCandidate(candidate, track, settings);
         candidate.score = scored.total;
         candidate.breakdown = scored.breakdown;
-        // Demote karaoke / TV-size / cover entries before they are ranked, so a
-        // variant cannot outrank the original on provider order alone.
-        applyVersionPenalty(candidate);
+        // Demote karaoke / TV-size / cover / alternate-language entries before ranking,
+        // so a variant cannot outrank the original on provider order alone.
+        applyVersionPenalty(candidate, track);
         candidate.titleScore = scored.breakdown.title;
         candidates.push(candidate);
         hooks.onCandidate?.(candidate);
 
         if (
           !strongMatchSeen &&
-          candidate.score >= acceptScore &&
+          candidate.score >= strongThreshold &&
           isCandidateAcceptable(candidate, track, settings)
         ) {
           strongMatchSeen = true;
@@ -428,7 +475,7 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
     const resolved = await fetchBody(candidate);
     if (!resolved) continue;
     if (resolved.rawLyric || resolved.rawTranslation) {
-      const borrowed = !activePreferred || !bestPreferred;
+      const borrowed = Boolean(activePreferred && attemptedAny && !bestPreferred);
       return {
         status: 'matched',
         candidate: resolved,

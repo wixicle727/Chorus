@@ -123,7 +123,7 @@ const FEATURING = /\b(feat|ft|featuring|with|prod|remix|version|edit|ver|live|co
  * punctuation and case, so "晴天 (Live)" and "晴天" compare equal.
  */
 export function normalizeForMatch(input) {
-  let text = String(input ?? '');
+  let text = String(input ?? '').normalize('NFKC');
   text = text.replace(BRACKETED, ' ');
   text = text.toLowerCase();
   text = text.replace(/[’'`´]/g, '');

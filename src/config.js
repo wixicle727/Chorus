@@ -178,7 +178,7 @@ export const DEFAULTS = {
     sortBy: 'title',
     minScore: 40,
     durationToleranceMs: 8000,
-    searchTimeoutMs: 4500,
+    searchTimeoutMs: 6000,
     collectAlternatives: true,
     fallback: {
       enabled: false,

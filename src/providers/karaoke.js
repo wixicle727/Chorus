@@ -5,7 +5,42 @@
 
 import zlib from 'node:zlib';
 import { formatLrcTimestamp } from '../core/lrc.js';
-import { splitArtists } from '../core/utils.js';
+import { artistSimilarity, diceSimilarity, splitArtists } from '../core/utils.js';
+
+const TRANSLATION_SUFFIX = /\s*[（(][^（）()]*[\u4e00-\u9fff][^（）()]*[）)]\s*$/;
+const VERSION_SUFFIX = /现场|現場|伴奏|翻唱|混音|重制|重製|倍速|live|remix|cover|acoustic|instrumental|ver|version|中文版|日文版|韩文版|英文版/i;
+
+/**
+ * Strip trailing parenthetical CJK translation aliases (e.g. "Shangri-La (桃源境)")
+ * while preserving real version markers like "(Live)" or "(Chinese Ver.)".
+ */
+export function stripTranslationSuffix(value) {
+  const text = String(value ?? '').trim();
+  const match = text.match(TRANSLATION_SUFFIX);
+  if (match && !VERSION_SUFFIX.test(match[0])) {
+    return text.slice(0, match.index).trim();
+  }
+  return text;
+}
+
+/**
+ * True when `results` already contains at least one candidate whose title AND
+ * artist both plausibly match `track` (inspired by AF-Media-Bar's score-gated
+ * search loop). Prevents stopping early on either a wrong-artist hit ("Shangri La
+ * — LMNT") or a wrong-title hit by the right artist ("Fantasy — VIXX").
+ */
+export function hasArtistMatch(results, track) {
+  if (!Array.isArray(results) || results.length === 0) return false;
+  const wanted = splitArtists(track?.artist);
+  const wantedTitle = String(track?.title ?? '').trim();
+  return results.some((item) => {
+    if (!item?.title) return false;
+    const titleOk = !wantedTitle || diceSimilarity(item.title, wantedTitle) >= 0.45;
+    if (!titleOk) return false;
+    if (wanted.length === 0) return true;
+    return Boolean(item.artist && artistSimilarity(item.artist, wanted) >= 0.5);
+  });
+}
 
 /** Search queries for a track, most specific / distinctive first. */
 export function buildSearchQueries(track, { limit = 4, includeArtistOnly = false } = {}) {
@@ -26,6 +61,34 @@ export function buildSearchQueries(track, { limit = 4, includeArtistOnly = false
     if (title) push(`${title} ${part}`);
   }
   if (includeArtistOnly && artist) push(artist);
+
+  return queries.slice(0, limit);
+}
+
+/**
+ * Provider-facing query order: puts `title + primaryArtist` FIRST when an artist
+ * is known (so common titles like "Shangri-La" or "Deja Vu" hit the right artist
+ * on Query #1 without burning a rate-limit slot on title-only), then falls back
+ * to plain `title` (for long/unusual credits like anime ensemble tracks).
+ */
+export function buildArtistFirstQueries(track, { limit = 3 } = {}) {
+  const rawTitle = String(track?.title ?? '').trim();
+  const rawArtist = String(track?.artist ?? '').trim();
+  const title = stripTranslationSuffix(rawTitle).normalize('NFKC');
+  const artist = stripTranslationSuffix(rawArtist).normalize('NFKC');
+  const queries = [];
+
+  const push = (value) => {
+    const text = String(value ?? '').trim();
+    if (text && !queries.includes(text)) queries.push(text);
+  };
+
+  const parts = splitArtists(artist).map((p) => stripTranslationSuffix(p));
+  if (title && parts.length > 0 && parts[0]) {
+    push(`${title} ${parts[0]}`);
+  }
+  if (title) push(title);
+  if (rawTitle && rawArtist) push(`${rawTitle} ${rawArtist}`);
 
   return queries.slice(0, limit);
 }

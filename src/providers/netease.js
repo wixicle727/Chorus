@@ -3,7 +3,7 @@
  */
 
 import { getJson, withQuery } from '../core/utils.js';
-import { buildSearchQueries, yrcToLrc } from './karaoke.js';
+import { buildArtistFirstQueries, hasArtistMatch, yrcToLrc } from './karaoke.js';
 
 export const netease = {
   id: 'netease',
@@ -14,11 +14,11 @@ export const netease = {
   async search(track, settings) {
     const budgetMs = Number(settings?.searchTimeoutMs) || 4500;
     const deadline = Date.now() + budgetMs;
-    const queries = buildSearchQueries(track, { limit: 4, includeArtistOnly: true });
+    const queries = buildArtistFirstQueries(track, { limit: 3 });
 
     const seen = new Set();
     const results = [];
-    for (const query of queries.slice(0, 2)) {
+    for (const query of queries.slice(0, 3)) {
       const remaining = deadline - Date.now();
       if (remaining < 400) break;
       let payload;
@@ -49,7 +49,7 @@ export const netease = {
           durationMs: Number(song.duration) || 0,
         });
       }
-      if (results.length > 0) break;
+      if (hasArtistMatch(results, track)) break;
     }
     return results;
   },

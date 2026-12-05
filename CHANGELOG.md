@@ -5,6 +5,15 @@ All notable changes to Chorus are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.2] — 2026-12-06
+
+### Fixed
+
+- **QQ Music durations & search reliability.** Added batched `get_song_detail_yqq` duration/album enrichment for `smartbox_new.fcg` fallbacks so QQ Music candidates no longer show `0:00`, plus `u6.y.qq.com` → `u.y.qq.com` fallback.
+- **Common song titles & artist matching.** Combined AF-Media-Bar's artist-first query policy (stripping trailing CJK translation aliases + NFKC normalization) with score-gated early-stop so common titles like *Shangri-La* and *Deja Vu* hit the right artist on Query #1.
+- **Wrong-artist & alternate-language version guards.** Added a same-script wrong-artist rejection gate (preventing unrelated artists from matching common titles while keeping cross-script matching working) and language-version demotion (`Chinese Ver.`, `Japanese Ver.`, `English Ver.`, `中文版`, etc.).
+- **Balanced Title/Artist/Album scoring.** Shifted weights to **Title 40% / Artist 40% / Duration 10% / Album 6% / Preferred 4%**, restored `searchTimeoutMs` to `6000 ms`, and raised the grace window to `1800 ms` on `≥ 85` matches so overseas LRCLIB lookups never get cut off.
+
 ## [1.5.1] — 2026-12-05
 
 ### Fixed

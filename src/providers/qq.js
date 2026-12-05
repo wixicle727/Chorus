@@ -3,7 +3,7 @@
  */
 
 import { getText, postJson, safeJsonParse, withQuery } from '../core/utils.js';
-import { buildSearchQueries } from './karaoke.js';
+import { buildArtistFirstQueries, hasArtistMatch } from './karaoke.js';
 import { decryptQrc, qrcToLrc } from './qrc.js';
 
 /** Extract the real song key from either QQ search shape, rejecting synthetic `"0"`. */
@@ -24,11 +24,11 @@ export const qq = {
   async search(track, settings) {
     const budgetMs = Number(settings?.searchTimeoutMs) || 4500;
     const deadline = Date.now() + budgetMs;
-    const queries = buildSearchQueries(track, { limit: 4 });
+    const queries = buildArtistFirstQueries(track, { limit: 3 });
 
     const seen = new Set();
     const results = [];
-    for (const query of queries.slice(0, 2)) {
+    for (const query of queries.slice(0, 3)) {
       const remaining = deadline - Date.now();
       if (remaining < 400) break;
       let list = [];
@@ -72,12 +72,13 @@ export const qq = {
           songId: Number(song.songid ?? song.id) || 0,
         });
       }
-      if (results.length > 0) break;
+      if (hasArtistMatch(results, track)) break;
     }
     return results;
   },
 
   async searchSmartbox(query, timeoutMs) {
+    const start = Date.now();
     const text = await getText(
       withQuery('https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg', {
         key: query,
@@ -86,8 +87,45 @@ export const qq = {
       { headers: this.headers, timeoutMs },
     );
     const payload = safeJsonParse(text, null);
-    const list = payload?.data?.song?.itemlist;
-    return Array.isArray(list) ? list : [];
+    const list = Array.isArray(payload?.data?.song?.itemlist) ? payload.data.song.itemlist : [];
+    const remaining = timeoutMs ? timeoutMs - (Date.now() - start) : 2000;
+    if (list.length > 0 && remaining >= 400) {
+      await this.enrichSongDetails(list, remaining);
+    }
+    return list;
+  },
+
+  /**
+   * Smartbox omits track durations and album names; fetch them in a single
+   * batched musicu call (`get_song_detail_yqq` is not subject to SearchCgiService's
+   * 2001 throttle). Failures are ignored so search still succeeds without durations.
+   */
+  async enrichSongDetails(list, timeoutMs) {
+    const targets = list.filter((s) => qqSongKey(s) && !(Number(s.interval) > 0)).slice(0, 10);
+    if (targets.length === 0) return;
+    const body = { comm: { ct: 19, cv: 1859 } };
+    targets.forEach((song, idx) => {
+      body[`s${idx}`] = {
+        module: 'music.pf_song_detail_svr',
+        method: 'get_song_detail_yqq',
+        param: { song_mid: qqSongKey(song) },
+      };
+    });
+    try {
+      const payload = await postJson('https://u.y.qq.com/cgi-bin/musicu.fcg', body, {
+        headers: this.headers,
+        timeoutMs,
+      });
+      targets.forEach((song, idx) => {
+        const info = payload?.[`s${idx}`]?.data?.track_info;
+        if (!info) return;
+        if (Number(info.interval) > 0) song.interval = Number(info.interval);
+        if (!song.albumname && info.album?.name) song.albumname = String(info.album.name);
+        if (!song.songid && !song.id && info.id) song.songid = Number(info.id);
+      });
+    } catch {
+      /* non-fatal: keep smartbox entries even if detail enrichment fails */
+    }
   },
 
   async searchH5(query, timeoutMs) {
@@ -110,20 +148,31 @@ export const qq = {
   },
 
   async searchMusicu(query, timeoutMs) {
-    const payload = await postJson(
-      'https://u6.y.qq.com/cgi-bin/musicu.fcg',
-      {
-        comm: { ct: 19, cv: 1859 },
-        req: {
-          module: 'music.search.SearchCgiService',
-          method: 'DoSearchForQQMusicDesktop',
-          param: { query, num_per_page: 12, page_num: 1, search_type: 0 },
-        },
+    const body = {
+      comm: { ct: 19, cv: 1859 },
+      req: {
+        module: 'music.search.SearchCgiService',
+        method: 'DoSearchForQQMusicDesktop',
+        param: { query, num_per_page: 12, page_num: 1, search_type: 0 },
       },
-      { headers: this.headers, timeoutMs },
-    );
-    const list = payload?.req?.data?.body?.song?.list;
-    return Array.isArray(list) ? list : [];
+    };
+    const endpoints = [
+      'https://u6.y.qq.com/cgi-bin/musicu.fcg',
+      'https://u.y.qq.com/cgi-bin/musicu.fcg',
+    ];
+    const deadline = Date.now() + (Number(timeoutMs) || 4000);
+    for (const url of endpoints) {
+      const left = deadline - Date.now();
+      if (left < 400) break;
+      try {
+        const payload = await postJson(url, body, { headers: this.headers, timeoutMs: left });
+        const list = payload?.req?.data?.body?.song?.list;
+        if (Array.isArray(list) && list.length > 0) return list;
+      } catch {
+        /* try next musicu host */
+      }
+    }
+    return [];
   },
 
   async fetchLyrics(candidate, _track, settings = {}) {

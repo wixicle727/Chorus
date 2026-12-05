@@ -32,6 +32,7 @@ ChorusDesktop.exe
 Chorus-*-Setup.exe
 *.blob
 /dist/
+/dist-*/
 /shell/
 shell-src/bin/
 shell-src/obj/

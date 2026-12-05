@@ -183,30 +183,9 @@ jobs:
 
           Get-Process Chorus, powershell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
-      - name: Build the installer
-        shell: pwsh
-        run: |
-          # Inno Setup's compiler ships inside the innosetup-compiler npm package, so no
-          # tooling has to be pre-installed on the runner.
-          npm run build:installer
-
-          # Assert the exact filename the Publish step attaches. A mismatch is otherwise
-          # silent: action-gh-release skips files it cannot find and still reports success,
-          # which is how a release once shipped with only the zip.
-          $expected = "build/Chorus-v${{ steps.version.outputs.bare }}-Setup.exe"
-          if (-not (Test-Path $expected)) {
-            Write-Host 'build/ contents:'
-            Get-ChildItem build -File | Select-Object Name | Write-Host
-            throw "expected the installer at $expected but it is missing"
-          }
-          Get-Item $expected | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
-
       - name: Assemble the release archive
         shell: pwsh
         run: |
-          # Two artifacts ship: the installer for most people, and the portable executable
-          # for anyone who would rather not install anything.
-          #
           # The executable is self-contained: the front-end, the images and the SMTC
           # bridge's scripts are all embedded, and the bridge is unpacked to a per-user
           # cache directory on first run.
@@ -224,13 +203,7 @@ jobs:
           $zip = "build/Chorus-${{ steps.version.outputs.value }}-portable.zip"
           Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -Force
           Write-Host "built $zip"
-
-          # Both artifacts must exist before publishing, because the release step skips
-          # anything it cannot find without saying so.
-          foreach ($artifact in @("build/Chorus-${{ steps.version.outputs.value }}-Setup.exe", $zip)) {
-            if (-not (Test-Path $artifact)) { throw "missing release artifact: $artifact" }
-            Get-Item $artifact | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
-          }
+          Get-Item $zip | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
 
       - name: Build single-file ChorusDesktop.exe
         shell: pwsh
@@ -255,17 +228,16 @@ jobs:
           if ($body.Count -eq 0) { $body.Add("See CHANGELOG.md for details.") }
 
           $notes = @"
-          Live lyrics for OBS, driven by Windows SMTC.
+          Live lyrics and Now Playing overlays for OBS, driven by Windows SMTC.
 
-          ## Install
+          ## Download & Run
 
-          1. Download **``Chorus-${{ steps.version.outputs.value }}-Setup.exe``** below and run it.
-          2. Chorus appears in the tray. Open the control panel from there.
-          3. In OBS add a **Browser** source pointing at ``http://127.0.0.1:6727/overlay``, size 1200x300.
+          1. Download **``ChorusDesktop.exe``** below and double-click it (no installation needed).
+          2. Complete the quick 4-step setup wizard.
+          3. In OBS add a **Browser** source pointing at ``http://127.0.0.1:6727/overlay``, size ``1200×300``.
 
-          Nothing else to install: Node.js is inside the executable, and Chorus starts its own
-          SMTC bridge. Prefer a portable copy? Use
-          ``Chorus-${{ steps.version.outputs.value }}-portable.zip`` instead.
+          Nothing else to install: Node.js, the desktop window, and the SMTC bridge are all inside the executable.
+          Prefer the headless tray-only build? Use ``Chorus-${{ steps.version.outputs.value }}-portable.zip`` instead.
 
           ## Requirements
 
@@ -285,11 +257,8 @@ jobs:
           tag_name: ${{ steps.version.outputs.value }}
           name: Chorus ${{ steps.version.outputs.value }}
           body_path: build/release-notes.md
-          # Both artifacts: the installer for most people, the portable zip for anyone
-          # who would rather not install anything.
           files: |
             dist/ChorusDesktop.exe
-            build/Chorus-${{ steps.version.outputs.value }}-Setup.exe
             build/Chorus-${{ steps.version.outputs.value }}-portable.zip
           draft: false
           prerelease: ${{ contains(steps.version.outputs.value, '-') }}

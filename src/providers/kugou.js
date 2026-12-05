@@ -3,7 +3,7 @@
  */
 
 import { base64ToUtf8, getJson, withQuery } from '../core/utils.js';
-import { buildSearchQueries, decodeKrcBase64, krcToLrc } from './karaoke.js';
+import { buildArtistFirstQueries, decodeKrcBase64, hasArtistMatch, krcToLrc } from './karaoke.js';
 
 export const kugou = {
   id: 'kugou',
@@ -13,11 +13,11 @@ export const kugou = {
   async search(track, settings) {
     const budgetMs = Number(settings?.searchTimeoutMs) || 4500;
     const deadline = Date.now() + budgetMs;
-    const queries = buildSearchQueries(track, { limit: 4 });
+    const queries = buildArtistFirstQueries(track, { limit: 3 });
 
     const seen = new Set();
     const results = [];
-    for (const keyword of queries.slice(0, 2)) {
+    for (const keyword of queries.slice(0, 3)) {
       const remaining = deadline - Date.now();
       if (remaining < 400) break;
       let payload;
@@ -52,7 +52,7 @@ export const kugou = {
           origin: String(item.product_from ?? ''),
         });
       }
-      if (results.some((r) => r.title)) break;
+      if (hasArtistMatch(results, track)) break;
     }
     return results;
   },
