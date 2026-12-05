@@ -158,28 +158,26 @@ section('Hide when there are no lyrics');
     ok(`the panel has #${id}`, control.includes(`id="${id}"`));
   }
 
-  // The cover and the text panel must form ONE plate: a single rounded container that clips
-  // its children, with no gap, so the two halves cannot drift apart or double-round.
+  // The redesigned now-playing card is a single unified plate that clips its children,
+  // with inset rounded artwork and clean fallback when the cover is hidden.
   const npPage = (await get('/nowplaying')).text;
   ok(
     'the plate clips its children, so the corners come from one shape',
     /#card\s*\{[^}]*overflow:\s*hidden/s.test(npPage),
   );
-  ok('there is no gap between the cover and the panel', /#card\s*\{[^}]*gap:\s*0\s*;/s.test(npPage));
   ok(
-    'the cover is stretched to the panel height',
-    /#cover\s*\{[^}]*align-self:\s*stretch/s.test(npPage),
+    'the plate rounds its own corners from --card-radius',
+    /#card\s*\{[^}]*border-radius:\s*var\(--card-radius\)/s.test(npPage),
   );
   ok(
-    'only the cover\u2019s outer corners are rounded',
-    /#cover\s*\{[^}]*border-radius:\s*var\(--card-radius\)\s+0\s+0\s+var\(--card-radius\)/s.test(npPage),
+    'the cover uses a square size from --cover-size',
+    /#cover\s*\{[^}]*width:\s*var\(--cover-size\)[^}]*height:\s*var\(--cover-size\)/s.test(npPage),
   );
   ok(
-    'only the panel\u2019s outer corners are rounded',
-    /#info\s*\{[^}]*border-radius:\s*0\s+var\(--card-radius\)\s+var\(--card-radius\)\s+0/s.test(npPage),
+    'the cover has rounded corners inside the plate',
+    /#cover\s*\{[^}]*border-radius:/s.test(npPage),
   );
-  // With the cover off, the panel is the whole plate and needs its left edge back.
-  ok('hiding the cover restores the panel\u2019s left corners', npPage.includes('#card.no-cover #info'));
+  ok('hiding the cover is driven by --show-cover', /#cover\s*\{[^}]*display:\s*var\(--show-cover\)/s.test(npPage));
   ok('the hide-while-paused option exists', npPage.includes('hideOnPause'));
   ok('config carries a hide-while-paused default', typeof config.nowPlaying?.hideOnPause === 'boolean');
 }
@@ -246,7 +244,7 @@ section('Theme tokens');
   ok('defines an opaque surface colour for native popups', /--bg-surface:\s*#[0-9a-f]{3,8}/i.test(css));
   ok('defines a hover variant of that surface', css.includes('--bg-surface-hover:'));
 
-  const selectBlock = css.match(/select\.dropdown\s*\{[^}]*\}/)?.[0] ?? '';
+  const selectBlock = css.match(/select\.dropdown[^{]*\{[^}]*\}/)?.[0] ?? '';
   ok('the select uses an opaque background', /background(-color)?:\s*var\(--bg-surface\)/.test(selectBlock), selectBlock.replace(/\s+/g, ' ').slice(0, 120));
   ok('the select does not use the translucent input fill', !/background(-color)?:\s*var\(--bg-input\)/.test(selectBlock));
 
