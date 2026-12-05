@@ -1,0 +1,12 @@
+<Application x:Class="ChorusDesktop.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Application.Resources>
+    <SolidColorBrush x:Key="ShellBackdrop" Color="#0B0C10" />
+    <SolidColorBrush x:Key="ShellBar" Color="#101218" />
+    <SolidColorBrush x:Key="ShellBorder" Color="#23262F" />
+    <SolidColorBrush x:Key="ShellText" Color="#E8EAEF" />
+    <SolidColorBrush x:Key="ShellMuted" Color="#8C93A3" />
+    <SolidColorBrush x:Key="ShellAccent" Color="#4CC2FF" />
+  </Application.Resources>
+</Application>

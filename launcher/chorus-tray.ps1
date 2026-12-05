@@ -1,4 +1,4 @@
-# Chorus - system tray helper.
+﻿# Chorus - system tray helper.
 #
 # Owns the tray icon and supervises the Node server as a hidden child process.
 # Started by launcher\chorus-hidden.vbs (at sign-in) or by start.bat (manually).
@@ -362,8 +362,42 @@ if (-not $NoServer) {
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 
+function Send-ChorusDesktopCommand {
+  param([string]$Command = 'show')
+  try {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'ChorusDesktopShell.Show', [System.IO.Pipes.PipeDirection]::Out)
+    try {
+      $pipe.Connect(500)
+      $writer = New-Object System.IO.StreamWriter($pipe)
+      $writer.AutoFlush = $true
+      $writer.WriteLine($Command)
+      $writer.Dispose()
+      return $true
+    } finally {
+      $pipe.Dispose()
+    }
+  } catch {
+    return $false
+  }
+}
+
+function Open-ChorusAppWindow {
+  param([string]$Url)
+  # If the native ChorusDesktopShell window is running (e.g. hidden in tray), wake it
+  # directly instead of opening a new browser tab.
+  if (Send-ChorusDesktopCommand 'show') { return }
+
+  # Otherwise try launching ChorusDesktopShell.exe beside the repo, falling back to browser.
+  $shellExe = Join-Path $Root 'shell\ChorusDesktopShell.exe'
+  if (Test-Path $shellExe) {
+    Start-Process -FilePath $shellExe -ArgumentList @('--port', "$Port")
+    return
+  }
+  Start-Process $Url
+}
+
 $openPanel = $menu.Items.Add('Open control panel')
-$openPanel.add_Click({ Start-Process "$script:BaseUrl/control" })
+$openPanel.add_Click({ Open-ChorusAppWindow "$script:BaseUrl/control" })
 
 $openOverlay = $menu.Items.Add('Open OBS lyrics page')
 $openOverlay.add_Click({ Start-Process "$script:BaseUrl/overlay" })
@@ -389,6 +423,7 @@ $null = $menu.Items.Add('-')
 $quit = $menu.Items.Add('Quit Chorus')
 $quit.add_Click({
     Write-Log 'quit requested from tray'
+    Send-ChorusDesktopCommand 'quit' | Out-Null
     Stop-ChorusServer
     $notify.Visible = $false
     $notify.Dispose()
@@ -397,7 +432,7 @@ $quit.add_Click({
 
 $notify.ContextMenuStrip = $menu
 # Double-clicking the icon opens the panel, the usual tray convention.
-$notify.add_DoubleClick({ Start-Process "$script:BaseUrl/control" })
+$notify.add_DoubleClick({ Open-ChorusAppWindow "$script:BaseUrl/control" })
 
 try {
   $notify.Visible = $true

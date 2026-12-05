@@ -23,31 +23,26 @@
 -->
 <style>
   :root {
-    --card-radius: 20px;
-    --component-radius: 15px;
-    --font-family: "Segoe UI", "Microsoft YaHei UI", "Meiryo", system-ui, sans-serif;
-    --font-size: 20px;
+    --card-radius: 22px;
+    --component-radius: 14px;
+    --font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Meiryo", system-ui, sans-serif;
+    --font-size: 18px;
     --align: left;
     --color-title: #ffffff;
-    --color-artist: #e0e0e0;
-    --color-progress: #ffffff;
-    --color-accent: #4cc2ff;
-    /* Set from the artwork when colour-from-cover is on. */
-    --tint-light: rgba(28, 28, 33, 0.94);
-    --tint-dark: rgba(16, 16, 19, 0.94);
+    --color-artist: rgba(255, 255, 255, 0.78);
+    --color-progress: rgba(255, 255, 255, 0.85);
+    --color-accent: #38bdf8;
+    --tint-light: rgba(26, 28, 36, 0.92);
+    --tint-dark: rgba(14, 15, 21, 0.96);
     --accent-derived: var(--color-accent);
-    --text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
-    --track-bg: rgba(255, 255, 255, 0.22);
-    --divider: rgba(255, 255, 255, 0.07);
+    --text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    --track-bg: rgba(255, 255, 255, 0.2);
+    --divider: rgba(255, 255, 255, 0.14);
+    --glass-blur: 26px;
+    --glass-alpha: 0.58;
     --show-cover: flex;
     --width: 500px;
-    /*
-     * Cover edge length, derived from the font size so the card scales as one piece.
-     *
-     * 4.6 keeps the whole card inside the ~140 px height of the documented OBS browser
-     * source; a taller multiplier clipped the title and the progress bar.
-     */
-    --cover-size: calc(var(--font-size) * 4.6);
+    --cover-size: calc(var(--font-size) * 4.35);
   }
 
   * { box-sizing: border-box; }
@@ -61,149 +56,77 @@
     background: transparent;
     font-family: var(--font-family);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Centres the card in whatever size the OBS browser source is. */
   #stage {
     position: relative;
     width: 100%;
     height: 100%;
+    padding: 16px;
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
-  /*
-   * The whole widget is one rounded plate: cover on the left, text on the right, no gap.
-   *
-   * The children are clipped by this element (`overflow: hidden`), so their own corner radii
-   * only need to match the outer edge — there is no seam between the two halves, and the
-   * cover is exactly as tall as the card because both are stretched by the flex row.
-   */
+  /* Unified floating card: full-bleed backdrop behind inset cover + crisp text */
   #card {
+    position: relative;
     width: var(--width);
     max-width: 100%;
     display: flex;
     flex-direction: row;
-    align-items: stretch;
-    gap: 0;
-    min-height: var(--cover-size);
-    border-radius: var(--card-radius);
-    overflow: hidden;
-    box-shadow: 0 0 8px rgba(0, 0, 0, 0.5);
-    opacity: 0;
-    transition: opacity 0.4s ease;
-  }
-  #card.ready { opacity: 1; }
-  /* "Hide when nothing is playing" simply keeps the card transparent. */
-  #card.hidden { opacity: 0; }
-
-  /* ---------------------------------------------------------------- cover art */
-
-  #cover {
-    position: relative;
-    width: var(--cover-size);
-    flex: 0 0 auto;
-    /* Fills the row's height, so it is never shorter than the text beside it. */
-    align-self: stretch;
-    /* Only the outer-left corners are rounded; the right edge meets the text panel. */
-    border-radius: var(--card-radius) 0 0 var(--card-radius);
-    overflow: hidden;
-    display: var(--show-cover);
-    background: #1b1b1f;
-  }
-
-  #cover-img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    /*
-     * `contain`, not `cover`: artwork is usually square but not always, and `cover` cropped
-     * the edges off. `contain` shows the whole image, letterboxed inside the square frame,
-     * which stays rounded because the frame itself clips it.
-     */
-    object-fit: contain;
-    transition: opacity 0.4s ease, filter 0.4s ease;
-  }
-
-  /* A missing cover must not leave a broken-image glyph on screen. */
-  #cover-img.empty { opacity: 0; }
-
-  #pause-badge {
-    position: absolute;
-    inset: 0;
-    display: flex;
     align-items: center;
-    justify-content: center;
-    opacity: 0;
-    transition: opacity 0.3s ease;
-    z-index: 2;
-    /* A dimming veil rather than a filter on the artwork: brightness(0.45) on the cover
-       made it look like no artwork was loaded at all. */
-    background: rgba(0, 0, 0, 0.42);
-  }
-  #pause-badge svg {
-    width: 34%;
-    height: 34%;
-    fill: rgba(255, 255, 255, 0.95);
-    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.6));
-  }
-  #cover.paused #pause-badge { opacity: 1; }
-  #cover.paused #cover-img { filter: brightness(0.82); }
-
-  /* -------------------------------------------------------------------- info */
-
-  #info {
-    position: relative;
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.2em;
-    /* Only the outer-right corners; the left edge meets the cover with a hairline, so the
-       two halves read as one plate rather than two floating boxes. */
-    border-radius: 0 var(--card-radius) var(--card-radius) 0;
-    border-left: 1px solid var(--divider);
+    gap: 0.9em;
+    padding: 0.65em 1.05em 0.65em 0.65em;
+    border-radius: var(--card-radius);
+    border: 1px solid var(--divider);
     overflow: hidden;
-    padding: 0.7em 1em;
+    box-shadow:
+      0 18px 42px rgba(0, 0, 0, 0.44),
+      0 4px 12px rgba(0, 0, 0, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+    transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+                transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #card.ready {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  #card.hidden {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  #card.no-cover {
+    padding-left: 1.1em;
   }
 
-  /* With the cover hidden the text panel carries the whole plate, so it regains its
-     rounded left edge. */
-  #card.no-cover #info { border-radius: var(--card-radius); border-left: 0; }
-
-  /* The blurred artwork fills the card. Two layers so a track change cross-fades
-     instead of flashing black. */
+  /* Full-card backdrop layers */
   #bg, #bg-next {
     position: absolute;
     inset: 0;
     background-size: cover;
     background-position: center;
-    filter: blur(12px) brightness(0.32) saturate(1.25);
-    transform: scale(1.15);
-    transition: opacity 0.5s ease;
+    filter: blur(22px) brightness(0.45) saturate(1.45);
+    transform: scale(1.22);
+    transition: opacity 0.55s ease;
+    pointer-events: none;
   }
   #bg { z-index: 0; }
   #bg-next { z-index: 0; opacity: 0; }
 
-  /* Without artwork the card still needs a readable surface. */
   #scrim {
     position: absolute;
     inset: 0;
     background: linear-gradient(135deg, var(--tint-light), var(--tint-dark));
     z-index: 1;
+    pointer-events: none;
+    transition: opacity 0.35s ease, background 0.35s ease;
   }
 
-  /*
-   * Two looks for the plate.
-   *
-   * `cover` — the artwork's most-used colour, laid down as a near-solid wash so it reads as
-   *   a colour rather than a blur. The text colour is chosen for contrast against it.
-   * `blur`  — the artwork itself, heavily blurred and darkened, showing through a light
-   *   scrim. Softer, and always readable because the scrim does the work.
-   */
+  /* Plate styles */
   #card.style-cover #scrim {
     background: linear-gradient(135deg, var(--tint-light), var(--tint-dark));
     opacity: 0.94;
@@ -213,20 +136,104 @@
 
   #card.style-blur #bg,
   #card.style-blur #bg-next {
-    filter: blur(14px) brightness(0.42) saturate(1.4);
+    filter: blur(22px) brightness(0.42) saturate(1.5);
     display: block;
   }
   #card.style-blur #scrim {
-    background: linear-gradient(135deg, rgba(12, 12, 16, 0.34), rgba(8, 8, 11, 0.56));
+    background: linear-gradient(135deg, rgba(14, 16, 24, 0.36), rgba(8, 10, 15, 0.58));
     opacity: 1;
+  }
+
+  /* Translucent glass surface mode */
+  #card.surface-glass {
+    backdrop-filter: blur(var(--glass-blur, 26px)) saturate(165%);
+    -webkit-backdrop-filter: blur(var(--glass-blur, 26px)) saturate(165%);
+  }
+  #card.surface-glass.style-cover #scrim {
+    opacity: var(--glass-alpha, 0.58);
+  }
+  #card.surface-glass.style-blur #bg,
+  #card.surface-glass.style-blur #bg-next {
+    opacity: calc(var(--glass-alpha, 0.58) * 0.85);
+  }
+
+  /* ---------------------------------------------------------------- cover art */
+
+  #cover {
+    position: relative;
+    z-index: 2;
+    width: var(--cover-size);
+    height: var(--cover-size);
+    flex: 0 0 auto;
+    border-radius: calc(var(--card-radius) * 0.65);
+    overflow: hidden;
+    display: var(--show-cover);
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.36);
+  }
+  #cover::before {
+    content: "♪";
+    font-size: 1.75em;
+    color: rgba(255, 255, 255, 0.35);
+    position: relative;
+    z-index: 0;
+  }
+
+  #cover-img {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: rgba(12, 13, 18, 0.55);
+    transition: opacity 0.4s ease, filter 0.35s ease, transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #cover-img.empty { opacity: 0; }
+
+  #pause-badge {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 0.28s ease;
+    z-index: 2;
+    background: rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  #pause-badge svg {
+    width: 34%;
+    height: 34%;
+    fill: rgba(255, 255, 255, 0.96);
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+  }
+  #cover.paused #pause-badge { opacity: 1; }
+  #cover.paused #cover-img { filter: brightness(0.78); transform: scale(0.98); }
+
+  /* -------------------------------------------------------------------- info */
+
+  #info {
+    position: relative;
+    z-index: 2;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0.15em 0.1em;
   }
 
   #content {
     position: relative;
-    z-index: 2;
     display: flex;
     flex-direction: column;
-    gap: 0.3em;
+    gap: 0.22em;
     text-align: var(--align);
     min-width: 0;
   }
@@ -234,9 +241,11 @@
   .label {
     white-space: nowrap;
     overflow: hidden;
-    /* Long titles scroll rather than being clipped with an ellipsis, and the
-       animation is paused when the text already fits. */
     position: relative;
+  }
+  .label.scrolling {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 4%, #000 92%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 4%, #000 92%, transparent 100%);
   }
   .label .inner {
     display: inline-block;
@@ -251,15 +260,18 @@
   }
 
   #title {
-    font-size: 1.15em;
-    font-weight: 600;
+    font-size: 1.12em;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
     color: var(--color-title);
     text-shadow: var(--text-shadow);
   }
 
   #artist {
-    font-size: 0.85em;
-    font-weight: 400;
+    font-size: 0.84em;
+    font-weight: 500;
+    line-height: 1.3;
     color: var(--color-artist);
     text-shadow: var(--text-shadow);
   }
@@ -269,16 +281,17 @@
   #progress {
     display: flex;
     align-items: center;
-    gap: 0.6em;
-    margin-top: 0.25em;
+    gap: 0.65em;
+    margin-top: 0.45em;
   }
   #progress.off { display: none; }
 
   .time {
-    font-size: 0.7em;
+    font-size: 0.68em;
+    font-weight: 600;
     color: var(--color-progress);
     font-variant-numeric: tabular-nums;
-    opacity: 0.85;
+    opacity: 0.82;
     flex-shrink: 0;
   }
   .time.off { display: none; }
@@ -287,7 +300,7 @@
     position: relative;
     flex: 1;
     height: 5px;
-    border-radius: 3px;
+    border-radius: 999px;
     background: var(--track-bg);
     overflow: hidden;
   }
@@ -296,16 +309,15 @@
     position: absolute;
     inset: 0 auto 0 0;
     width: 0;
-    border-radius: 3px;
+    border-radius: 999px;
     background: var(--color-accent);
-    /* No transition on width: the bar is advanced by a timer every frame, and a
-       transition would lag behind and look rubbery. */
+    box-shadow: 0 0 10px var(--color-accent);
   }
 
   #debug {
     position: absolute;
-    left: 6px;
-    bottom: 4px;
+    left: 8px;
+    bottom: 6px;
     z-index: 5;
     font-size: 11px;
     font-family: ui-monospace, Consolas, monospace;
@@ -321,16 +333,16 @@
 
 <div id="stage">
   <div id="card">
+    <div id="bg"></div>
+    <div id="bg-next"></div>
+    <div id="scrim"></div>
     <div id="cover">
       <img id="cover-img" class="empty" alt="" />
       <div id="pause-badge">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
       </div>
     </div>
     <div id="info">
-      <div id="bg"></div>
-      <div id="bg-next"></div>
-      <div id="scrim"></div>
       <div id="content">
         <div class="label" id="title"><span class="inner">&nbsp;</span></div>
         <div class="label" id="artist"><span class="inner">&nbsp;</span></div>
@@ -345,9 +357,9 @@
 </div>
 <div id="debug"></div>
 
-<script>
-(() => {
-  'use strict';
+<script type="module">
+  import { setLanguage, t } from '/js/i18n.js';
+  import { safeImageUrl, escapeCssUrl } from '/js/shared.js';
 
   const params = new URLSearchParams(location.search);
   const bool = (name, fallback) => {
@@ -355,9 +367,11 @@
     const v = params.get(name);
     return v === '1' || v === 'true' || v === 'yes';
   };
-  const num = (name, fallback) => {
-    const v = Number(params.get(name));
-    return Number.isFinite(v) && v > 0 ? v : fallback;
+  const num = (name, fallback, { min = 0 } = {}) => {
+    const raw = params.get(name);
+    if (raw === null || raw.trim() === '') return fallback;
+    const v = Number(raw);
+    return Number.isFinite(v) && v >= min ? v : fallback;
   };
   const color = (name, fallback) => {
     const v = params.get(name);
@@ -389,10 +403,10 @@
   const DEFAULTS = {
     showTitle: true, showArtist: true, showProgress: true, showCover: true,
     showTimes: true, showPausedState: true, hideOnPause: false, hideWhenIdle: true,
-    /** 'cover' = the artwork's colour as a wash, 'blur' = the blurred artwork itself. */
     plateStyle: 'cover',
+    surface: 'glass',
     widthPx: 500, fontSizePx: 18, textAlign: 'left', borderRadiusPx: 20,
-    colorTitle: '#ffffff', colorArtist: '#e0e0e0', colorProgress: '#ffffff', colorAccent: '#4cc2ff',
+    colorTitle: '#ffffff', colorArtist: '#e0e0e0', colorProgress: '#ffffff', colorAccent: '#38bdf8',
   };
 
   const SHOW_DEBUG = bool('debug', false);
@@ -483,6 +497,14 @@
     durationEl.classList.toggle('off', !settings.showTimes);
 
     applyPlateStyle();
+    cardEl.classList.toggle('surface-glass', settings.surface !== 'solid');
+  }
+
+  function applyGlass(glass) {
+    if (!glass) return;
+    const root = document.documentElement.style;
+    root.setProperty('--glass-blur', `${Number(glass.blurPx) || 0}px`);
+    root.setProperty('--glass-alpha', String(Number(glass.opacity ?? 0.58)));
   }
 
   /**
@@ -667,41 +689,50 @@
     }
   }
 
-  function setCover(url) {
-    if (url === currentCoverUrl) return;
-    currentCoverUrl = url;
+  let coverLoadToken = 0;
 
-    if (!url) {
+  function setCover(url) {
+    const safeUrl = url ? safeImageUrl(url) : '';
+    if (safeUrl === (currentCoverUrl ?? '')) return;
+    currentCoverUrl = safeUrl || null;
+    const token = ++coverLoadToken;
+
+    if (!safeUrl) {
       coverImgEl.classList.add('empty');
       coverImgEl.removeAttribute('src');
       bgEl.style.backgroundImage = 'none';
+      bgNextEl.style.backgroundImage = 'none';
+      bgNextEl.style.opacity = '0';
       coverImage = null;
-      // No artwork means no colour to derive, so the configured colours take over again.
       clearCoverColors();
       return;
     }
 
-    // Preload, so the fade starts only once the new artwork is decodable.
+    const cssUrl = escapeCssUrl(safeUrl);
     const img = new Image();
     img.onload = () => {
+      if (token !== coverLoadToken) return;
       coverImage = img;
-      coverImgEl.src = url;
+      coverImgEl.src = safeUrl;
       coverImgEl.classList.remove('empty');
       applyCoverColors(img);
 
-      // Cross-fade the blurred background through the spare layer.
-      bgNextEl.style.backgroundImage = `url("${url}")`;
-      bgNextEl.style.opacity = '1';
-      setTimeout(() => {
-        bgEl.style.backgroundImage = `url("${url}")`;
-        bgNextEl.style.opacity = '0';
-      }, 500);
+      if (cssUrl) {
+        bgNextEl.style.backgroundImage = `url("${cssUrl}")`;
+        bgNextEl.style.opacity = '1';
+        setTimeout(() => {
+          if (token !== coverLoadToken) return;
+          bgEl.style.backgroundImage = `url("${cssUrl}")`;
+          bgNextEl.style.opacity = '0';
+        }, 500);
+      }
     };
     img.onerror = () => {
+      if (token !== coverLoadToken) return;
       coverImgEl.classList.add('empty');
       coverImgEl.removeAttribute('src');
     };
-    img.src = url;
+    img.src = safeUrl;
   }
 
   function render(force = false) {
@@ -727,7 +758,7 @@
     }
 
     if (idle) {
-      layoutLabel(titleEl, titleInnerEl, 'Nothing playing');
+      layoutLabel(titleEl, titleInnerEl, t('Nothing playing'));
       layoutLabel(artistEl, artistInnerEl, '');
       fillEl.style.width = '0%';
       elapsedEl.textContent = '0:00';
@@ -735,7 +766,7 @@
       return;
     }
 
-    layoutLabel(titleEl, titleInnerEl, track.title || 'Unknown title');
+    layoutLabel(titleEl, titleInnerEl, track.title || t('Unknown title'));
     layoutLabel(artistEl, artistInnerEl, track.artist || '');
 
     if (track.thumbnail !== undefined) setCover(track.thumbnail || null);
@@ -776,6 +807,8 @@
   }
 
   function handleState(message) {
+    if (message.language) setLanguage(message.language);
+    if (message.glass) applyGlass(message.glass);
     // Settings arrive in their own field so the lyrics overlay's contract is untouched.
     if (message.nowPlayingSettings) {
       settings = { ...settings, ...message.nowPlayingSettings, ...OVERRIDES };
@@ -803,6 +836,14 @@
   let lastMessageAt = 0;
   let watchdog = null;
   let reconnectTimer = null;
+  let reconnectAttempt = 0;
+
+  function scheduleReconnect() {
+    clearTimeout(reconnectTimer);
+    const delay = Math.min(15000, 1500 * 2 ** Math.min(reconnectAttempt, 4));
+    reconnectAttempt += 1;
+    reconnectTimer = setTimeout(connect, delay);
+  }
 
   // A browser WebSocket can go silent without firing close (after sleep, or a network
   // change), which would freeze the card. The server heartbeats well inside this window.
@@ -814,7 +855,7 @@
     try {
       socket = new WebSocket(`${protocol}//${location.host}/ws?role=overlay&scope=now-playing`);
     } catch {
-      reconnectTimer = setTimeout(connect, 1500);
+      scheduleReconnect();
       return;
     }
 
@@ -827,10 +868,13 @@
       }
     }, 5000);
 
-    socket.onopen = () => { lastMessageAt = performance.now(); };
+    socket.onopen = () => {
+      reconnectAttempt = 0;
+      lastMessageAt = performance.now();
+    };
     socket.onclose = () => {
       clearInterval(watchdog);
-      reconnectTimer = setTimeout(connect, 1500);
+      scheduleReconnect();
     };
     socket.onerror = () => { /* onclose follows */ };
     socket.onmessage = (event) => {
@@ -848,7 +892,6 @@
   // rAF for a browser source OBS is not rendering, which would freeze the progress.
   setInterval(tickProgress, 100);
   connect();
-})();
 </script>
 </body>
 </html>

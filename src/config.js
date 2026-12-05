@@ -1,70 +1,20 @@
+/**
+ * Application configuration, platform definitions, and safe config merging.
+ */
+
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { isEmbedded, readEmbedded } from './core/embedded.js';
+import { ROOT, VERSION, CONFIG_PATH } from './core/paths.js';
+import { writeJsonAtomic } from './core/fs-utils.js';
 
-/** Where this module lives: `<app>/src` in a source checkout, or the unpacked copy. */
-const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
-
-/**
- * The application root.
- *
- * From source this is the project folder, whose `src` is this file's parent.
- *
- * Inside a bundled executable the code runs from an unpacked cache directory, and
- * using that as the root would put `data/` somewhere Windows may clear at any time —
- * losing the user's settings, cache and history without warning. The executable's own
- * folder is used instead, which also makes the packaged build behave like a portable
- * app: `data/` sits next to `Chorus.exe`.
- */
-export const ROOT = isEmbedded() ? path.dirname(process.execPath) : path.resolve(MODULE_DIR, '..');
-
-/**
- * The application version.
- *
- * Resolved once here because several modules need it — the startup banner, the health
- * endpoint — and a hardcoded copy in any of them drifts from package.json the moment a
- * release is cut. In a bundled executable package.json is embedded rather than on disk,
- * so the embedded copy is read first.
- */
-export const VERSION = (() => {
-  const sources = [];
-
-  try {
-    // Same module, so it is already loaded by the time this runs.
-    const embedded = readEmbedded('package.json', 'utf8');
-    if (embedded) sources.push(embedded);
-  } catch {
-    /* not embedded */
-  }
-
-  try {
-    sources.push(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  } catch {
-    /* no package.json beside the executable */
-  }
-
-  for (const text of sources) {
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed.version) return parsed.version;
-    } catch {
-      /* try the next source */
-    }
-  }
-  return '0.0.0';
-})();
+export { ROOT, VERSION };
 
 /** Music platforms we can recognise from a Windows SMTC app id (AUMID). */
 export const PLATFORMS = [
   {
     id: 'spotify',
     name: 'Spotify',
-    // Matched case-insensitively as substrings against source_app_id.
     match: ['spotify'],
-    // Which lyric providers tend to carry this platform's catalogue best. Used only for tie-breaks.
     prefer: ['lrclib', 'netease', 'qq', 'kugou'],
   },
   {
@@ -185,10 +135,7 @@ export const LANGUAGE_IDS = LANGUAGES.map((language) => language.id);
 
 /**
  * Map whatever a config file (or a person) wrote to one of `LANGUAGE_IDS`.
- *
- * Mirrors `normaliseLanguage` in web/js/i18n.js — the browser module cannot be
- * imported here, and a value the server accepts but the page rejects would leave
- * the panel English while the config claims otherwise.
+ * Mirrors `normaliseLanguage` in web/js/i18n.js.
  */
 export function normaliseLanguage(value) {
   const raw = String(value ?? '').trim().toLowerCase().replace(/_/g, '-');
@@ -204,83 +151,41 @@ export const DEFAULTS = {
     port: 6727,
   },
   app: {
-    /**
-     * Mirror of the Windows Run-key registration. The registry itself is the
-     * source of truth (it is what actually launches Chorus); this records what
-     * the toggle last set so the UI can show intent.
-     */
     autostart: false,
-    /** Also open the control panel in a browser when launched at sign-in. */
     openControlOnStart: false,
-    /**
-     * Interface language, shared by the panel and both overlays.
-     *
-     * 'en' | 'zh-Hans' | 'zh-Hant'. The overlays read it from the same config, so
-     * a Chinese panel does not leave an English overlay on stream.
-     */
     language: 'en',
+    themeColor: '#7cc8ff',
+    setupCompleted: false,
   },
   smtc: {
-    // Chorus starts its own bundled bridge on this port by default, so there is no
-    // second program to install. Point this at a stock smtc-bridge (or any other
-    // source serving the same API) to use that instead.
     url: 'http://127.0.0.1:5000',
-    pollIntervalMs: 500,
-    /**
-     * The bundled bridge in tools/smtc-bridge.
-     *
-     * managed: Chorus starts and stops it, and adopts anything already listening on
-     * the port instead of fighting over it — so a user running the stock
-     * smtc-bridge keeps working untouched.
-     */
+    pollIntervalMs: 2000,
     bridge: {
       managed: true,
       port: 5000,
     },
   },
   source: {
-    // Platform ids are matched by AUMID substring; anything unmatched falls back to "best playing session".
     primaryPlatform: 'spotify',
-    // Session selection: 'auto' = primary platform, else newest playing session.
-    // 'current' = trust smtc-bridge current_session_id first.
     strategy: 'auto',
-    // Ignore video/stream sessions (long-running browser tabs etc.) when nothing else is playing.
     maxTrackSeconds: 3600,
   },
   lyrics: {
     enabled: PROVIDER_IDS.slice(),
     providerOrder: PROVIDER_IDS.slice(),
-    // Prefer this provider when it returns a well-scoring result.
     preferredProvider: 'lrclib',
-    // A candidate at or above this confidence is accepted outright.
     acceptScore: 75,
-    /**
-     * Ordering of the candidate list in the control panel.
-     *
-     * Display only: which candidate is *used* is always decided by score. `title`
-     * is the default because matching a track is usually a reading task.
-     */
     sortBy: 'title',
-    // Candidates below this are never used.
     minScore: 40,
-    // How far a candidate's duration may differ from the SMTC track length.
     durationToleranceMs: 8000,
     searchTimeoutMs: 6000,
-    // Ask every provider in parallel and keep all scored candidates for the control panel.
     collectAlternatives: true,
-    /**
-     * When the main source has no lyrics, fall back to the single best result
-     * from the other sources — but only if it scores at least `fallback.minScore`.
-     * Below that the overlay stays blank until the next track rather than showing
-     * words for the wrong song.
-     */
     fallback: {
       enabled: false,
       minScore: 85,
     },
   },
   cache: {
-    // Reuse cached lyrics only when the durations also line up.
     durationToleranceMs: 3000,
     maxEntries: 500,
     ttlDays: 60,
@@ -288,7 +193,6 @@ export const DEFAULTS = {
   overlay: {
     visibleLines: 3,
     lineHeightPx: 100,
-    // Overlay canvas size for OBS; the page fills whatever the browser source is.
     fontFamily: '"Segoe UI", "Microsoft YaHei UI", "Meiryo", system-ui, sans-serif',
     lineScale: 1,
     activeMainScale: 1.9,
@@ -302,84 +206,61 @@ export const DEFAULTS = {
     colorMain: '#ffffff',
     colorSub: '#e0e0e0',
     colorActive: '#ffffff',
-    /**
-     * Karaoke fill: the sung part of the active line is painted in this colour,
-     * sweeping left to right as the line is sung.
-     */
     karaoke: false,
     karaokeColor: '#4cc2ff',
+    karaokeColorMode: 'custom',
+    surface: 'glass',
+    glassBlurPx: 26,
+    glassOpacity: 0.58,
+    glassTextOpacity: 0.78,
+    glassRadiusPx: 26,
+    glassInsetPx: 10,
     shadow: 3,
     uppercase: false,
-    /** Opacity applied to non-active lines. */
     idleOpacity: 0.55,
-    // Blank lead-in text shown before the first timed line.
     leadInText: '',
-    // Hide all text when playback is paused.
     hideOnPause: false,
-    /**
-     * Render nothing at all when the current track has no lyrics.
-     *
-     * For a stream where the overlay sits over the scene, "no lyrics found" is worse than
-     * nothing: the OBS source simply stays empty until a track with lyrics comes along.
-     */
     hideWhenNoLyrics: false,
-    // Empty lines render a musical note placeholder instead of nothing.
     showPlaceholder: true,
   },
-  /**
-   * The universal "now playing" overlay: title, artist, progress and cover art, driven by
-   * the same SMTC session the lyrics are. Independent of the lyrics overlay, so either,
-   * both or neither can be added as an OBS browser source.
-   */
   nowPlaying: {
     showTitle: true,
     showArtist: true,
     showProgress: true,
     showCover: true,
-    /** Show elapsed / remaining time either side of the bar. */
     showTimes: true,
-    /** Dim the artwork and show a pause glyph while playback is paused. */
     showPausedState: true,
-    /** Hide the whole card while playback is paused, as the lyric overlay can. */
     hideOnPause: false,
-    /** Hide the whole card when nothing is playing. */
     hideWhenIdle: true,
-    /**
-     * Which look the plate uses.
-     *
-     * 'cover' — the artwork's most-used colour as a near-solid wash, with the text colour
-     *   chosen for contrast against it, so it reads as a definite colour.
-     * 'blur'  — the artwork itself, heavily blurred and darkened behind a light scrim.
-     */
     plateStyle: 'cover',
+    surface: 'glass',
     widthPx: 500,
-    // 18 keeps the whole card inside the ~140 px height of the documented OBS source size.
     fontSizePx: 18,
-    /** 'left' | 'center' | 'right' */
     textAlign: 'left',
     borderRadiusPx: 20,
-    /** Text colours; the card background is derived from the artwork. */
     colorTitle: '#ffffff',
     colorArtist: '#e0e0e0',
     colorProgress: '#ffffff',
     colorAccent: '#4cc2ff',
-    /** Blur the cover art into the card background, as nutty.gg's standard theme does. */
     blurBackground: true,
   },
   window: {
-    // Gap before a line becomes active, in ms (positive = lyrics appear earlier).
     offsetMs: 0,
   },
 };
+
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-function deepMerge(base, override) {
+/** Prototype-pollution-safe deep merge. */
+export function deepMerge(base, override) {
   const out = Array.isArray(base) ? base.slice() : { ...base };
   if (!isPlainObject(override)) return out;
   for (const [key, value] of Object.entries(override)) {
+    if (FORBIDDEN_KEYS.has(key)) continue;
     if (isPlainObject(value) && isPlainObject(base?.[key])) {
       out[key] = deepMerge(base[key], value);
     } else if (value !== undefined) {
@@ -389,48 +270,61 @@ function deepMerge(base, override) {
   return out;
 }
 
-/**
- * Where `config.json` lives.
- *
- * Resolved here rather than importing the shared data-directory helper, because
- * `paths.js` imports ROOT from this module — importing back would be circular. The
- * preference order must match `paths.js` exactly or settings would be read from one place
- * and written to another:
- *
- *   CHORUS_DATA_DIR, else data/ beside the app when it is writable (the installed case),
- *   else %LOCALAPPDATA%\Chorus\data.
- */
-function isWritableDir(dir) {
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-    const probe = path.join(dir, '.chorus-write-test');
-    fs.writeFileSync(probe, 'ok');
-    fs.unlinkSync(probe);
-    return true;
-  } catch {
-    return false;
-  }
+function clamp(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(Math.max(n, min), max);
 }
 
-function resolveDataDir() {
-  const override = process.env.CHORUS_DATA_DIR;
-  if (override) return override;
-
-  const beside = path.join(ROOT, 'data');
-  if (isWritableDir(beside)) return beside;
-
-  try {
-    const base = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    const fallback = path.join(base, 'Chorus', 'data');
-    if (isWritableDir(fallback)) return fallback;
-  } catch {
-    /* fall through */
+/** Clamp and validate all sensitive configuration fields in one place. */
+function normalizeConfig(merged) {
+  merged.server.port = Math.round(clamp(merged.server.port, 1, 65535, DEFAULTS.server.port));
+  merged.smtc.pollIntervalMs = Math.round(clamp(merged.smtc.pollIntervalMs, 100, 5000, DEFAULTS.smtc.pollIntervalMs));
+  if (merged.smtc.bridge) {
+    merged.smtc.bridge.port = Math.round(clamp(merged.smtc.bridge.port, 1, 65535, DEFAULTS.smtc.bridge.port));
   }
 
-  return beside;
-}
+  merged.lyrics.enabled = (Array.isArray(merged.lyrics.enabled) ? merged.lyrics.enabled : PROVIDER_IDS)
+    .filter((id) => PROVIDER_IDS.includes(id));
+  if (merged.lyrics.enabled.length === 0) merged.lyrics.enabled = ['lrclib'];
 
-const CONFIG_PATH = path.join(resolveDataDir(), 'config.json');
+  if (Array.isArray(merged.lyrics.providerOrder)) {
+    const valid = merged.lyrics.providerOrder.filter((id) => PROVIDER_IDS.includes(id));
+    for (const id of PROVIDER_IDS) {
+      if (!valid.includes(id)) valid.push(id);
+    }
+    merged.lyrics.providerOrder = valid;
+  } else {
+    merged.lyrics.providerOrder = PROVIDER_IDS.slice();
+  }
+
+  if (!LYRICS_SORT_MODES.includes(merged.lyrics.sortBy)) merged.lyrics.sortBy = 'title';
+  merged.lyrics.acceptScore = clamp(merged.lyrics.acceptScore, 0, 100, DEFAULTS.lyrics.acceptScore);
+  merged.lyrics.minScore = clamp(merged.lyrics.minScore, 0, 100, DEFAULTS.lyrics.minScore);
+  merged.lyrics.searchTimeoutMs = Math.round(clamp(merged.lyrics.searchTimeoutMs, 1000, 30000, DEFAULTS.lyrics.searchTimeoutMs));
+  merged.lyrics.durationToleranceMs = Math.round(clamp(merged.lyrics.durationToleranceMs, 0, 60000, DEFAULTS.lyrics.durationToleranceMs));
+  if (merged.lyrics.fallback) {
+    merged.lyrics.fallback.minScore = clamp(merged.lyrics.fallback.minScore, 0, 100, DEFAULTS.lyrics.fallback.minScore);
+  }
+
+  merged.overlay.karaokeColorMode = merged.overlay.karaokeColorMode === 'cover' ? 'cover' : 'custom';
+  merged.overlay.surface = ['solid', 'glass', 'white-glass'].includes(merged.overlay.surface)
+    ? merged.overlay.surface
+    : 'glass';
+  merged.overlay.glassBlurPx = Math.round(clamp(merged.overlay.glassBlurPx, 0, 64, DEFAULTS.overlay.glassBlurPx));
+  merged.overlay.glassOpacity = clamp(merged.overlay.glassOpacity, 0, 0.95, DEFAULTS.overlay.glassOpacity);
+  merged.overlay.glassTextOpacity = clamp(merged.overlay.glassTextOpacity, 0.2, 1, DEFAULTS.overlay.glassTextOpacity);
+  merged.overlay.glassRadiusPx = Math.round(clamp(merged.overlay.glassRadiusPx, 0, 64, DEFAULTS.overlay.glassRadiusPx));
+  merged.overlay.glassInsetPx = Math.round(clamp(merged.overlay.glassInsetPx, 0, 48, DEFAULTS.overlay.glassInsetPx));
+  merged.nowPlaying.surface = merged.nowPlaying.surface === 'solid' ? 'solid' : 'glass';
+
+  merged.app.language = normaliseLanguage(merged.app.language);
+  merged.app.setupCompleted = Boolean(merged.app.setupCompleted);
+  if (!/^#[0-9a-f]{6}$/i.test(String(merged.app.themeColor ?? ''))) {
+    merged.app.themeColor = DEFAULTS.app.themeColor;
+  }
+  return merged;
+}
 
 export function configPath() {
   return CONFIG_PATH;
@@ -446,35 +340,16 @@ export function loadConfig() {
     console.warn('[config] ignoring unreadable data/config.json:', err.message);
     stored = {};
   }
-  const merged = deepMerge(DEFAULTS, stored);
-  // Guard against nonsense values that would break the poll loop.
-  merged.smtc.pollIntervalMs = Math.min(Math.max(Number(merged.smtc.pollIntervalMs) || 500, 100), 5000);
-  merged.server.port = Number(merged.server.port) || DEFAULTS.server.port;
-  merged.lyrics.enabled = (Array.isArray(merged.lyrics.enabled) ? merged.lyrics.enabled : PROVIDER_IDS)
-    .filter((id) => PROVIDER_IDS.includes(id));
-  if (merged.lyrics.enabled.length === 0) merged.lyrics.enabled = ['lrclib'];
-  if (!LYRICS_SORT_MODES.includes(merged.lyrics.sortBy)) merged.lyrics.sortBy = 'title';
-  merged.app.language = normaliseLanguage(merged.app.language);
-  return merged;
+  return normalizeConfig(deepMerge(DEFAULTS, stored));
 }
 
 export function saveConfig(cfg) {
-  fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
-  const tmp = `${CONFIG_PATH}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(cfg, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmp, CONFIG_PATH);
+  writeJsonAtomic(CONFIG_PATH, cfg);
 }
 
 /** Merge a partial patch into a config object, clamping and normalising as loadConfig does. */
 export function applyPatch(cfg, patch) {
-  const merged = deepMerge(cfg, patch);
-  merged.smtc.pollIntervalMs = Math.min(Math.max(Number(merged.smtc.pollIntervalMs) || 500, 100), 5000);
-  merged.lyrics.enabled = (Array.isArray(merged.lyrics.enabled) ? merged.lyrics.enabled : PROVIDER_IDS)
-    .filter((id) => PROVIDER_IDS.includes(id));
-  if (merged.lyrics.enabled.length === 0) merged.lyrics.enabled = ['lrclib'];
-  if (!LYRICS_SORT_MODES.includes(merged.lyrics.sortBy)) merged.lyrics.sortBy = 'title';
-  merged.app.language = normaliseLanguage(merged.app.language);
-  return merged;
+  return normalizeConfig(deepMerge(cfg, patch));
 }
 
 export function platformById(id) {
@@ -482,21 +357,20 @@ export function platformById(id) {
 }
 
 /**
- * Resolve a Windows SMTC app id to one of our platform descriptors.
- * Matching is a case-insensitive substring test against each platform's `match` list,
- * most specific first, so `youtube music` wins over `youtube`.
+ * Pre-flattened and pre-sorted (needle, platform) list, longest needle first,
+ * so specific substrings (e.g. `youtube music`) always beat shorter ones (`youtube`)
+ * without re-sorting on every SMTC poll.
  */
+const PLATFORM_MATCHERS = PLATFORMS
+  .flatMap((platform) => platform.match.filter(Boolean).map((needle) => ({ needle: needle.toLowerCase(), platform })))
+  .sort((a, b) => b.needle.length - a.needle.length);
+
+/** Resolve a Windows SMTC app id to one of our platform descriptors. */
 export function platformForAppId(appId) {
   if (!appId) return null;
   const lower = String(appId).toLowerCase();
-  const ordered = [...PLATFORMS].sort((a, b) => {
-    const longest = (p) => p.match.reduce((n, m) => Math.max(n, m.length), 0);
-    return longest(b) - longest(a);
-  });
-  for (const platform of ordered) {
-    for (const needle of platform.match) {
-      if (needle && lower.includes(needle)) return platform;
-    }
+  for (const { needle, platform } of PLATFORM_MATCHERS) {
+    if (lower.includes(needle)) return platform;
   }
   return null;
 }

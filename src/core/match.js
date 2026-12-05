@@ -361,7 +361,9 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
    */
   const fallbackEnabled = fallback.enabled === true;
   const fallbackMinScore = Number(fallback.minScore ?? 85);
-  const isFromPreferred = (candidate) => !preferred || candidate.provider === preferred;
+  const activePreferred = preferred && order.includes(preferred) ? preferred : null;
+  const isFromPreferred = (candidate) => !activePreferred || candidate.provider === activePreferred;
+  const sameCandidate = (a, b) => Boolean(a && b && a.provider === b.provider && a.key === b.key);
   const byScore = (a, b) => compareCandidates(a, b);
 
   const deferred = []; // other-source candidates, still in score order
@@ -370,43 +372,31 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
   /** Best preferred-source candidate that actually yielded lyrics. */
   let bestPreferred = null;
 
-  // Pass 1: resolve every preferred-source candidate, in descending score order.
-  // The best one is recorded rather than returned, because a higher-scoring
-  // candidate from another source must still be able to win.
+  // Pass 1: resolve preferred-source candidates in descending score order,
+  // stopping preferred fetches once the highest-scoring preferred match yields lyrics.
   for (const candidate of [...acceptable].sort(byScore)) {
     if (!isFromPreferred(candidate)) {
       deferred.push(candidate);
       continue;
     }
+    if (bestPreferred) continue;
     attemptedAny = true;
     const resolved = await fetchBody(candidate);
     if (!resolved) continue;
     if (resolved.rawLyric || resolved.rawTranslation) {
-      if (!bestPreferred) bestPreferred = resolved;
+      bestPreferred = resolved;
     } else if (!firstResolved) {
-      // Metadata matched but no words; remember it so "matched but no lyrics" is
-      // reported distinctly from "not found".
       firstResolved = resolved;
     }
   }
 
-  /**
-   * Pass 2: consider candidates from other sources.
-   *
-   * A higher-scoring result always beats a lower-scoring preferred one — that is
-   * the whole point. Only when the preferred source produced nothing at all does
-   * the `fallback` option govern, because then we really are borrowing.
-   */
   const shouldConsider = (candidate) => {
-    // Nothing to defer to: no preferred provider, or it produced no lyrics. This
-    // is genuine borrowing, so the fallback option applies.
-    if (!preferred || !bestPreferred) {
-      if (!preferred) return true;
-      if (!attemptedAny && deferred.length > 0) return true; // preferred never returned candidates
+    if (!activePreferred || !bestPreferred) {
+      if (!activePreferred) return true;
+      if (!attemptedAny && deferred.length > 0) return true;
       if (!fallbackEnabled) return false;
       return candidate.score >= fallbackMinScore;
     }
-    // The preferred source HAS lyrics: only a strictly better match may replace it.
     return candidate.score > bestPreferred.score;
   };
 
@@ -415,16 +405,15 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
     const resolved = await fetchBody(candidate);
     if (!resolved) continue;
     if (resolved.rawLyric || resolved.rawTranslation) {
-      const borrowed = !preferred || !bestPreferred;
+      const borrowed = !activePreferred || !bestPreferred;
       return {
         status: 'matched',
         candidate: resolved,
-        alternatives: ranked.filter((c) => c !== candidate).slice(0, 12),
+        alternatives: ranked.filter((c) => !sameCandidate(c, resolved)).slice(0, 12),
         errors,
         key,
         confident: candidate.score >= acceptScore,
         viaFallback: borrowed,
-        // True when the timings were approximated from untimed plain lyrics.
         estimated: Boolean(resolved.estimated),
         fallbackReason: borrowed
           ? `main source had no lyrics; used ${resolved.providerLabel} at ${candidate.score}`
@@ -439,7 +428,7 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
     return {
       status: 'matched',
       candidate: bestPreferred,
-      alternatives: ranked.filter((c) => c !== bestPreferred).slice(0, 12),
+      alternatives: ranked.filter((c) => !sameCandidate(c, bestPreferred)).slice(0, 12),
       errors,
       key,
       confident: bestPreferred.score >= acceptScore,
@@ -451,7 +440,7 @@ async function resolveLyricsInner(registry, track, settings = {}, hooks = {}) {
 
   // Borrowing was needed but nothing got through the gate: report no lyrics on
   // purpose so the overlay stays blank until the next track.
-  if (preferred) {
+  if (activePreferred) {
     const topOther = deferred[0] ?? null;
     // `deferred` may be empty when every other-source candidate was filtered out
     // by the title gate, which is still a deliberate "nothing to show".
@@ -560,11 +549,14 @@ async function preferSyllableTiming(result, registry, track, settings = {}) {
     const merged = { ...candidate, ...body };
     if (!hasSyllableTiming(merged)) continue;
     if (!merged.rawLyric && !merged.rawTranslation) continue;
+    const nextAlternatives = (result.alternatives ?? [])
+      .filter((c) => !(c.provider === merged.provider && c.key === merged.key));
+    if (result.candidate) nextAlternatives.unshift(result.candidate);
     return {
       ...result,
       candidate: merged,
+      alternatives: nextAlternatives.slice(0, 12),
       estimated: Boolean(merged.estimated),
-      // Say why, so the panel can explain a swap that the score alone does not.
       fallbackReason:
         result.fallbackReason ?? `used ${merged.providerLabel} for its syllable timing`,
       syllableSource: merged.providerLabel,

@@ -1,24 +1,15 @@
 /**
  * Persistence: resolved-lyrics cache, search history, and per-track overrides.
  *
- * Everything lives under data/ as plain JSON so the user can inspect, edit or
- * delete it by hand. There is no database dependency.
- *
- *   data/config.json       app settings (see src/config.js)
- *   data/cache/index.json  cache metadata + LRU bookkeeping
- *   data/cache/<hash>.json one resolved lyric per track
- *   data/history.json      recently played tracks and how the lookup went
- *   data/overrides.json    manual "use THIS lyric for THIS track" decisions
+ * Hardened against cache-hash path traversal, Windows atomic-rename contention,
+ * and excessive synchronous disk writes during cache hits and LRU eviction.
  */
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR, CACHE_DIR, INDEX_PATH, HISTORY_PATH, OVERRIDES_PATH, ensureDataDirs } from './paths.js';
-
-function ensureDirs() {
-  ensureDataDirs();
-}
+import { writeJsonAtomic, isValidCacheHash } from './fs-utils.js';
 
 function readJson(file, fallback) {
   try {
@@ -28,13 +19,6 @@ function readJson(file, fallback) {
     console.warn(`[store] could not read ${path.basename(file)}: ${err.message}`);
     return fallback;
   }
-}
-
-function writeJsonAtomic(file, value) {
-  ensureDirs();
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-  fs.renameSync(tmp, file);
 }
 
 /** Stable identity for a track: normalised-ish title/artist plus a bucketed duration. */
@@ -65,6 +49,8 @@ export class Store {
     if (!Array.isArray(this.history.tracks)) this.history.tracks = [];
     this.overrides = readJson(OVERRIDES_PATH, { tracks: {} });
     if (!this.overrides.tracks) this.overrides.tracks = {};
+    this._indexDirty = false;
+    this._indexTimer = null;
   }
 
   updateConfig(config) {
@@ -74,13 +60,14 @@ export class Store {
   /* ----------------------------- cache ----------------------------- */
 
   entryPath(hash) {
+    if (!isValidCacheHash(hash)) return null;
     return path.join(CACHE_DIR, `${hash}.json`);
   }
 
   /**
    * Look up a cached lyric for a track.
    * Returns null on miss, on expiry, or when the cached duration disagrees with
-   * the playing track (a live version and a studio version share a title).
+   * the playing track.
    */
   get(track) {
     const hash = cacheKey(track);
@@ -98,20 +85,26 @@ export class Store {
       return null;
     }
 
-    const payload = readJson(this.entryPath(hash), null);
+    const file = this.entryPath(hash);
+    const payload = file ? readJson(file, null) : null;
     if (!payload || !Array.isArray(payload.lines)) {
       this.remove(hash);
       return null;
     }
     meta.lastUsedAt = Date.now();
     meta.hits = (meta.hits ?? 0) + 1;
-    this.saveIndex();
+    // Debounce LRU metadata updates so cache hits do not block on synchronous disk writes.
+    this.scheduleIndexSave();
     return { ...payload, hash, fromCache: true };
   }
 
   /** Persist a resolved lyric (status may be 'matched' or 'notfound'). */
   put(track, result) {
     const hash = cacheKey(track);
+    const file = this.entryPath(hash);
+    if (!file) return null;
+
+    ensureDataDirs();
     const payload = {
       hash,
       savedAt: Date.now(),
@@ -137,14 +130,13 @@ export class Store {
           }
         : null,
       hasTranslation: Boolean(result.hasTranslation),
-      /** True when timings were estimated from untimed plain lyrics. */
       estimated: Boolean(result.estimated),
       viaFallback: Boolean(result.viaFallback),
       lines: result.lines ?? [],
       alternatives: (result.alternatives ?? []).slice(0, 12),
       manual: Boolean(result.manual),
     };
-    writeJsonAtomic(this.entryPath(hash), payload);
+    writeJsonAtomic(file, payload);
     this.index.entries[hash] = {
       hash,
       title: payload.track.title,
@@ -159,23 +151,27 @@ export class Store {
       hits: 0,
       manual: payload.manual,
     };
+    this.evict({ persist: false });
     this.saveIndex();
-    this.evict();
     return payload;
   }
 
-  remove(hash) {
+  /** Remove a single cache entry by validated 16-hex hash. Returns false if invalid. */
+  remove(hash, { persist = true } = {}) {
+    const file = this.entryPath(hash);
+    if (!file) return false;
     try {
-      fs.rmSync(this.entryPath(hash), { force: true });
+      fs.rmSync(file, { force: true });
     } catch {
       /* ignore */
     }
     delete this.index.entries[hash];
-    this.saveIndex();
+    if (persist) this.saveIndex();
+    return true;
   }
 
   clearCache() {
-    ensureDirs();
+    ensureDataDirs();
     for (const file of fs.readdirSync(CACHE_DIR)) {
       if (file === 'index.json') continue;
       try {
@@ -202,17 +198,45 @@ export class Store {
     return { total, page, pageSize, items: items.slice(start, start + pageSize) };
   }
 
-  /** Keep the cache under maxEntries by dropping the least recently used. */
-  evict() {
+  /** Keep the cache under maxEntries by dropping the least recently used (batched). */
+  evict({ persist = true } = {}) {
     const max = Number(this.config?.cache?.maxEntries ?? 500);
     const items = Object.values(this.index.entries);
     if (items.length <= max) return;
     items.sort((a, b) => (a.lastUsedAt ?? a.savedAt ?? 0) - (b.lastUsedAt ?? b.savedAt ?? 0));
-    for (const item of items.slice(0, items.length - max)) this.remove(item.hash);
+    for (const item of items.slice(0, items.length - max)) {
+      this.remove(item.hash, { persist: false });
+    }
+    if (persist) this.saveIndex();
+  }
+
+  scheduleIndexSave() {
+    this._indexDirty = true;
+    if (this._indexTimer) return;
+    this._indexTimer = setTimeout(() => {
+      this._indexTimer = null;
+      if (this._indexDirty) this.saveIndex();
+    }, 500);
+    if (this._indexTimer.unref) this._indexTimer.unref();
   }
 
   saveIndex() {
-    writeJsonAtomic(INDEX_PATH, this.index);
+    this._indexDirty = false;
+    if (this._indexTimer) {
+      clearTimeout(this._indexTimer);
+      this._indexTimer = null;
+    }
+    ensureDataDirs();
+    try {
+      writeJsonAtomic(INDEX_PATH, this.index);
+    } catch (err) {
+      console.warn(`[store] could not save index.json: ${err.message}`);
+    }
+  }
+
+  /** Flush any debounced index metadata writes before process exit. */
+  flush() {
+    if (this._indexDirty) this.saveIndex();
   }
 
   /* ---------------------------- history ---------------------------- */
@@ -246,6 +270,7 @@ export class Store {
   }
 
   saveHistory() {
+    ensureDataDirs();
     writeJsonAtomic(HISTORY_PATH, this.history);
   }
 
@@ -264,6 +289,7 @@ export class Store {
     const key = overrideKey(track);
     if (!value) delete this.overrides.tracks[key];
     else this.overrides.tracks[key] = { ...value, at: Date.now() };
+    ensureDataDirs();
     writeJsonAtomic(OVERRIDES_PATH, this.overrides);
     return this.overrides.tracks[key] ?? null;
   }
@@ -272,6 +298,7 @@ export class Store {
   clearOverrides() {
     const count = Object.keys(this.overrides.tracks).length;
     this.overrides.tracks = {};
+    ensureDataDirs();
     writeJsonAtomic(OVERRIDES_PATH, this.overrides);
     return count;
   }
@@ -292,4 +319,4 @@ export class Store {
   }
 }
 
-export { DATA_DIR, CACHE_DIR };
+export { DATA_DIR, CACHE_DIR, isValidCacheHash };

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net6.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- No Windows Forms: the tray icon is launcher\chorus-tray.ps1's job, the
+         same helper the root build uses. An in-process NotifyIcon never
+         registered with the shell from inside this WPF process. -->
+    <Nullable>enable</Nullable>
+    <AssemblyName>ChorusDesktopShell</AssemblyName>
+    <RootNamespace>ChorusDesktop</RootNamespace>
+    <ApplicationIcon>..\assets\chorus.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The single-file build stamps this version next to the unpacked runtime so
+         an upgraded exe replaces the bundle instead of reusing the old one. -->
+    <Version>1.5.0</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
+    <InformationalVersion>1.5.0</InformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2592.51" />
+  </ItemGroup>
+  <!-- build-desktop-exe.mjs stages the engine + launcher + assets here before a
+       single-file publish. A normal build has no zip and embeds nothing. -->
+  <ItemGroup Condition="Exists('runtime.zip')">
+    <EmbeddedResource Include="runtime.zip" LogicalName="ChorusDesktop.runtime.zip" />
+  </ItemGroup>
+</Project>

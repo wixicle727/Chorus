@@ -35,13 +35,18 @@ function Invoke-WinRtAsync {
   param(
     [Parameter(Mandatory = $true)] $Operation,
     [Parameter(Mandatory = $true)] [Type] $ResultType,
-    [int] $TimeoutMs = 10000
+    [int] $TimeoutMs = 1500
   )
 
   $asTask = $script:AsTaskGeneric.MakeGenericMethod($ResultType)
   $task = $asTask.Invoke($null, @($Operation))
   if (-not $task.Wait($TimeoutMs)) {
-    throw "WinRT operation timed out after ${TimeoutMs}ms"
+    # Best effort: tell the broker to drop the request. Without this the pending
+    # operation outlives the call, so a broker that is already struggling collects
+    # one more orphaned request per poll - which is how the thread count went from
+    # a handful to ten thousand.
+    try { $Operation.Cancel() } catch { }
+    throw ("WinRT operation timed out after " + $TimeoutMs + "ms")
   }
   return $task.Result
 }
@@ -51,14 +56,37 @@ function Invoke-WinRtAsync {
 $script:SmtcManagerType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 $script:MediaPropsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
 
+# The manager is cached instead of re-requested on every snapshot.
+#
+# RequestAsync() is a round trip to the Windows broker, and on a wedged broker it
+# is exactly the call that blocks for seconds. Asking for a fresh manager on every
+# poll was the single biggest source of stalls. The object is live - sessions are
+# pushed into it as they appear and disappear - so one request is enough. It is
+# dropped on any failure and refreshed after a few minutes, so a stale handle can
+# never pin the bridge to an old session list for the life of the process.
+
+$script:Manager = $null
+$script:ManagerTicks = [long]0
+$script:ManagerMaxAgeMs = 300000
+
+function Reset-SmtcManager {
+  $script:Manager = $null
+  $script:ManagerTicks = [long]0
+}
+
 function Get-SmtcManager {
-  <#
-    .SYNOPSIS
-      Request a session manager. Called per snapshot, which is cheap and avoids the
-      stale-COM-context problem the Python bridge works around.
-  #>
-  return Invoke-WinRtAsync -Operation ($script:SmtcManagerType::RequestAsync()) `
-    -ResultType $script:SmtcManagerType
+  param([switch] $Force)
+
+  if ($Force) { Reset-SmtcManager }
+  if ($null -ne $script:Manager) {
+    $ageMs = ([DateTime]::UtcNow.Ticks - $script:ManagerTicks) / [TimeSpan]::TicksPerMillisecond
+    if ($ageMs -lt $script:ManagerMaxAgeMs) { return $script:Manager }
+  }
+
+  $manager = Invoke-WinRtAsync -Operation ($script:SmtcManagerType::RequestAsync()) -ResultType $script:SmtcManagerType
+  $script:Manager = $manager
+  $script:ManagerTicks = [DateTime]::UtcNow.Ticks
+  return $manager
 }
 
 function Get-StreamContentType {
@@ -131,6 +159,41 @@ function Get-AsStreamForReadMethod {
   return $null
 }
 
+# --- artwork cache ----------------------------------------------------------
+#
+# Base64 artwork is ~190 KB per session and used to be rebuilt, and re-read from
+# the broker, on every single poll. Keyed on the track identity it survives for the
+# whole track; a miss is cheap because artwork is optional.
+
+$script:ThumbnailCache = @{}
+$script:ThumbnailCacheOrder = New-Object System.Collections.ArrayList
+$script:ThumbnailCacheLimit = 24
+$script:ThumbnailCooldownTicks = [long]0
+
+function Get-CachedThumbnail {
+  param([string] $Key, $ThumbnailReference)
+
+  if ($null -eq $ThumbnailReference) { return $null }
+  if ([string]::IsNullOrEmpty($Key)) { return $null }
+  if ($script:ThumbnailCache.ContainsKey($Key)) { return $script:ThumbnailCache[$Key] }
+
+  # A broker that just timed out on artwork will almost certainly time out again;
+  # skip it briefly instead of paying the timeout on the very next poll.
+  if ([DateTime]::UtcNow.Ticks -lt $script:ThumbnailCooldownTicks) { return $null }
+
+  $dataUrl = Get-ThumbnailDataUrl -ThumbnailReference $ThumbnailReference -TimeoutMs 1200
+  if ($null -eq $dataUrl) { return $null }
+
+  if ($script:ThumbnailCache.Count -ge $script:ThumbnailCacheLimit) {
+    $oldest = $script:ThumbnailCacheOrder[0]
+    [void]$script:ThumbnailCacheOrder.RemoveAt(0)
+    [void]$script:ThumbnailCache.Remove($oldest)
+  }
+  $script:ThumbnailCache[$Key] = $dataUrl
+  [void]$script:ThumbnailCacheOrder.Add($Key)
+  return $dataUrl
+}
+
 function Get-ThumbnailDataUrl {
   <#
     .SYNOPSIS
@@ -141,14 +204,21 @@ function Get-ThumbnailDataUrl {
   #>
   param(
     $ThumbnailReference,
-    [int] $MaxBytes = 2097152
+    [int] $MaxBytes = 2097152,
+    [int] $TimeoutMs = 1200
   )
 
   if ($null -eq $ThumbnailReference) { return $null }
 
+  # Initialised before the try: the finally block runs even when the open below
+  # throws, and touching an unset variable there turned "no artwork" into
+  # "this session is unreadable", which silently dropped the track.
+  $stream = $null
+  $buffer = $null
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+
   try {
-    $randomAccessStream = Invoke-WinRtAsync -Operation ($ThumbnailReference.OpenReadAsync()) `
-      -ResultType ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+    $randomAccessStream = Invoke-WinRtAsync -Operation ($ThumbnailReference.OpenReadAsync()) -ResultType ([Windows.Storage.Streams.IRandomAccessStreamWithContentType]) -TimeoutMs $TimeoutMs
     if ($null -eq $randomAccessStream) { return $null }
 
     $asStream = Get-AsStreamForReadMethod
@@ -163,6 +233,8 @@ function Get-ThumbnailDataUrl {
     $chunk = New-Object byte[] 65536
     $total = 0
     while ($true) {
+      # A stream that dribbles bytes must not outlive the timeout either.
+      if ($watch.ElapsedMilliseconds -gt $TimeoutMs) { throw ("thumbnail read exceeded " + $TimeoutMs + "ms") }
       $read = $stream.Read($chunk, 0, $chunk.Length)
       if ($read -le 0) { break }
       $total += $read
@@ -175,7 +247,9 @@ function Get-ThumbnailDataUrl {
     $mime = Get-StreamContentType -Bytes $bytes
     return "data:$mime;base64,$([Convert]::ToBase64String($bytes))"
   } catch {
-    # Artwork is optional: never let it fail a snapshot.
+    # Artwork is optional: never let it fail a snapshot, and remember the failure
+    # briefly so a struggling broker is not asked again immediately.
+    $script:ThumbnailCooldownTicks = [DateTime]::UtcNow.Ticks + (30 * [TimeSpan]::TicksPerSecond)
     return $null
   } finally {
     if ($null -ne $stream) { try { $stream.Dispose() } catch { } }
@@ -220,7 +294,10 @@ function Get-SmtcSessionSnapshot {
       timeline values are millisecond OFFSETS (not wall-clock), `LastUpdatedTime`
       is the only absolute time, and `Thumbnail` is a full data URL.
   #>
-  param([Parameter(Mandatory = $true)] $Session)
+  param(
+    [Parameter(Mandatory = $true)] $Session,
+    [switch] $SkipThumbnail
+  )
 
   $media = $null
   try {
@@ -256,7 +333,10 @@ function Get-SmtcSessionSnapshot {
     $trackNumber = [int]$media.TrackNumber
     $albumTrackCount = [int]$media.AlbumTrackCount
     if ($null -ne $media.Genres) { $genres = @($media.Genres) }
-    $thumbnail = Get-ThumbnailDataUrl -ThumbnailReference $media.Thumbnail
+    if (-not $SkipThumbnail) {
+      $thumbKey = ([string]$Session.SourceAppUserModelId) + "|" + $title + "|" + $artist
+      $thumbnail = Get-CachedThumbnail -Key $thumbKey -ThumbnailReference $media.Thumbnail
+    }
   }
 
   $playbackStatus = 0
@@ -339,9 +419,20 @@ function Get-SmtcSnapshot {
     [string] $AppVersion = '1.0.0'
   )
 
-  $manager = Get-SmtcManager
+  $manager = $null
+  try {
+    $manager = Get-SmtcManager
+  } catch {
+    # The manager comes from the broker. Failing here means the broker is not
+    # answering, so drop the cached handle and let the caller back off.
+    Reset-SmtcManager
+    throw
+  }
+
   $sessions = @()
   $currentId = $null
+  $sessionCount = 0
+  $sessionFailures = 0
 
   if ($null -ne $manager) {
     try {
@@ -352,18 +443,28 @@ function Get-SmtcSnapshot {
     }
 
     foreach ($s in $manager.GetSessions()) {
+      $sessionCount = $sessionCount + 1
       # One unreadable session must never empty the whole snapshot. A single bad
       # app (a browser playing video, say) previously threw and left Chorus with NO
       # sessions while several were live, which looks exactly like "no music".
       try {
-        $snapshot = Get-SmtcSessionSnapshot -Session $s
+        $snapshot = Get-SmtcSessionSnapshot -Session $s -SkipThumbnail:(-not $IncludeThumbnail)
         if (-not $IncludeThumbnail) {
           $snapshot.media_properties.Thumbnail = $null
         }
         $sessions += $snapshot
       } catch {
         # Skip this session, keep the rest.
+        $sessionFailures = $sessionFailures + 1
       }
+    }
+
+    # Every live session unreadable is not "nothing is playing" - it is the broker
+    # refusing to answer. Saying so makes the server back off instead of polling
+    # straight into another multi-second stall.
+    if ($sessionCount -gt 0 -and $sessionFailures -eq $sessionCount) {
+      Reset-SmtcManager
+      throw ("every SMTC session failed to read (" + $sessionCount + " tried); the SMTC broker is probably wedged")
     }
   }
 

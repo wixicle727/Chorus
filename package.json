@@ -1,6 +1,6 @@
 {
   "name": "chorus",
-  "version": "1.4.3",
+  "version": "1.5.0",
   "private": true,
   "description": "Chorus — live lyrics for OBS, driven by Windows SMTC (smtc-bridge), with multi-platform original-lyrics lookup.",
   "keywords": [
@@ -23,12 +23,14 @@
     "url": "https://github.com/wixicle727/Chorus/issues"
   },
   "type": "module",
-  "main": "src/index.js",
+  "main": "main.cjs",
   "scripts": {
     "start": "node src/index.js",
     "start:tray": "node src/index.js --tray",
+    "app": "electron .",
     "stop": "node src/index.js --quit",
     "build:exe": "node tools/build/build-exe.mjs",
+    "build:desktop": "node tools/build/build-desktop-exe.mjs",
     "build:installer": "node tools/build/build-installer.mjs",
     "build": "node tools/build/build-exe.mjs && node tools/build/build-installer.mjs",
     "logo": "python tools/logo/make_logo.py",
@@ -40,7 +42,8 @@
     "test:ui": "node test/ui.js",
     "test:control": "node test/control.js",
     "test:updater": "node test/updater.js",
-    "test:all": "node test/run.js --offline && node test/engine.js && node test/nowplaying.js && node test/control.js && node test/karaoke.js && node test/i18n.js && node test/updater.js",
+    "test:remake": "node test/remake.js",
+    "test:all": "node test/run.js --offline && node test/engine.js && node test/nowplaying.js && node test/control.js && node test/karaoke.js && node test/i18n.js && node test/updater.js && node test/remake.js",
     "test:i18n": "node test/i18n.js"
   },
   "engines": {

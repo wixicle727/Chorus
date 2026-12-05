@@ -7,21 +7,35 @@
 #   GET /sessions      the same payload (JSON, unlike smtc-bridge's HTML view)
 #   GET /health        liveness and reader stats
 #
+# Threading model
+# ---------------
+# The SMTC reader runs in its own runspace and refreshes a pre-serialised snapshot
+# on a timer. The connection loop only ever answers from that snapshot; nothing on
+# the request path touches WinRT.
+#
+# That split is not cosmetic. Reading SMTC means waiting on the Windows broker
+# (NPSMSvc), and on current Windows 11 builds a wedged broker can block a WinRT
+# call for many seconds. Doing that inside the request path - as this server used
+# to - meant one stuck call froze every response; Chorus then timed out, retried,
+# and both processes piled up thousands of threads until the machine stuttered.
+# Serving a cached string instead keeps every response instant no matter what the
+# broker is doing.
+#
 # Why a raw TcpListener rather than System.Net.HttpListener
 # --------------------------------------------------------
 # HttpListener sits on HTTP.SYS, which needs a URL reservation for anything
 # beyond a default localhost prefix and behaves differently under a restricted
-# token. A plain TCP socket has none of that: no admin rights, no `netsh http
-# add urlacl`, and it works when the HTTP Server service is disabled. The tiny
-# amount of HTTP/1.1 framing below is the entire cost.
+# token. A plain TCP socket has none of that: no admin rights, no netsh urlacl,
+# and it works when the HTTP Server service is disabled. The tiny amount of
+# HTTP/1.1 framing below is the entire cost.
 #
-# Written for Windows PowerShell 5.1 - no ternary operators, no `??`.
+# Written for Windows PowerShell 5.1 - no ternary operators, no null-coalescing.
 
 [CmdletBinding()]
 param(
   [int] $Port = 5010,
   [string] $HostName = '127.0.0.1',
-  [double] $PollMs = 500,
+  [double] $PollMs = 2000,
   [switch] $Once,
   [switch] $Quiet,
   [switch] $NoThumbnails,
@@ -30,6 +44,9 @@ param(
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
+
+# CRLF without backtick escapes, so this file reads the same in any editor.
+$CRLF = [string][char]13 + [string][char]10
 
 # WinRT projections are registered per architecture. A 32-bit PowerShell on 64-bit
 # Windows cannot bind them, so the bridge would fail with "class not registered"
@@ -83,53 +100,32 @@ try {
   # reporting some other release's number.
 }
 
-# --- snapshot cache ---------------------------------------------------------
-#
-# SMTC is polled on a fixed interval and every HTTP request is answered from the
-# latest snapshot. Two reasons: the artwork base64 is expensive to rebuild (the
-# Python bridge re-encodes it per request and relies on a 0.5s throttle), and a
-# burst of requests must not each trigger a WinRT round trip.
-
-$script:Latest = $null
-$script:LastPollTicks = [DateTime]::UtcNow.Ticks
-$script:Stats = @{ polls = 0; errors = 0; requests = 0; lastError = $null; startedAt = (Get-Date).ToString('o') }
-
-function Update-Snapshot {
-  param([switch] $Force)
-  # Compare UTC TICKS, not parsed DateTimes.
-  #
-  # The previous version stored an ISO string and did `[DateTime]::UtcNow -
-  # [DateTime]::Parse(...)`. Parse honours the string's `+08:00` offset and returns
-  # a Local-kind value, so subtracting it from a Utc-kind one was off by the whole
-  # UTC offset (-8h here). `since` was therefore hugely negative, the throttle never
-  # released, and the snapshot never refreshed after the first one.
-  $since = ([DateTime]::UtcNow.Ticks - $script:LastPollTicks) / [TimeSpan]::TicksPerMillisecond
-  if (-not $Force -and $null -ne $script:Latest -and $since -lt $PollMs) { return }
-  try {
-    $script:Latest = Get-SmtcSnapshot -IncludeThumbnail:(-not $NoThumbnails) -AppVersion $script:AppVersion
-    $script:Stats.polls = $script:Stats.polls + 1
-    $script:Stats.lastError = $null
-  } catch {
-    $script:Stats.errors = $script:Stats.errors + 1
-    $script:Stats.lastError = $_.Exception.Message
-    if ($null -eq $script:Latest) {
-      # Never served a snapshot yet: surface an empty one rather than throwing at
-      # the client, so Chorus reports "no sessions" instead of "bridge down".
-      $script:Latest = @{
-        app_version = $script:AppVersion
-        os = 'Windows'
-        current_session_id = $null
-        sessions = @()
-      }
-    }
-  }
-  $script:LastPollTicks = [DateTime]::UtcNow.Ticks
-}
-
 function ConvertTo-JsonCompact {
   param($Value, [int] $Depth = 12)
   # -Compress keeps the payload small; -Depth must exceed the object nesting.
   return ($Value | ConvertTo-Json -Depth $Depth -Compress)
+}
+
+# --- one-shot mode ---------------------------------------------------------
+
+if ($Once) {
+  try {
+    $snapshot = Get-SmtcSnapshot -IncludeThumbnail:(-not $NoThumbnails) -AppVersion $script:AppVersion
+    Write-Output (ConvertTo-JsonCompact $snapshot)
+    exit 0
+  } catch {
+    # Keep the same empty shape the server would serve, and fail loudly on stderr so
+    # a scripted check can tell "no sessions" from "the reader is broken".
+    [Console]::Error.WriteLine($_.Exception.Message)
+    $empty = @{
+      app_version = $script:AppVersion
+      os = 'Windows'
+      current_session_id = $null
+      sessions = @()
+    }
+    Write-Output (ConvertTo-JsonCompact $empty)
+    exit 1
+  }
 }
 
 # --- HTTP ------------------------------------------------------------------
@@ -153,15 +149,15 @@ function Send-HttpResponse {
 
   $bytes = [System.Text.Encoding]::UTF8.GetBytes($Body)
   $head = New-Object System.Text.StringBuilder
-  [void]$head.Append("HTTP/1.1 $StatusCode $StatusText`r`n")
-  [void]$head.Append("Content-Type: $ContentType`r`n")
-  [void]$head.Append("Content-Length: $($bytes.Length)`r`n")
-  [void]$head.Append("Connection: close`r`n")
+  [void]$head.Append('HTTP/1.1 ' + $StatusCode + ' ' + $StatusText + $CRLF)
+  [void]$head.Append('Content-Type: ' + $ContentType + $CRLF)
+  [void]$head.Append('Content-Length: ' + $bytes.Length + $CRLF)
+  [void]$head.Append('Connection: close' + $CRLF)
   # The Python bridge allows any origin; Chorus does not need it, but leaving it
   # on means the overlay and panel can talk to this directly too.
-  [void]$head.Append("Access-Control-Allow-Origin: *`r`n")
-  [void]$head.Append("Cache-Control: no-store`r`n")
-  [void]$head.Append("`r`n")
+  [void]$head.Append('Access-Control-Allow-Origin: *' + $CRLF)
+  [void]$head.Append('Cache-Control: no-store' + $CRLF)
+  [void]$head.Append($CRLF)
 
   $headBytes = [System.Text.Encoding]::ASCII.GetBytes($head.ToString())
   $Stream.Write($headBytes, 0, $headBytes.Length)
@@ -169,11 +165,23 @@ function Send-HttpResponse {
   $Stream.Flush()
 }
 
+function Get-PollAgeMs {
+  $ticks = [long]$script:Shared.PollTicks
+  if ($ticks -le 0) { return -1 }
+  return [int](([DateTime]::UtcNow.Ticks - $ticks) / [TimeSpan]::TicksPerMillisecond)
+}
+
 function Handle-Client {
   param([Parameter(Mandatory = $true)] $Client)
 
   try {
+    # A half-open socket must never hold the accept loop: every read and write gets
+    # a deadline. NetworkStream turns a read timeout into an IOException, which the
+    # catch below eats, so a stuck client costs one iteration and is then closed.
+    $Client.ReceiveTimeout = 3000
     $stream = $Client.GetStream()
+    $stream.ReadTimeout = 3000
+    $stream.WriteTimeout = 5000
     $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::ASCII)
 
     $requestLine = $reader.ReadLine()
@@ -187,39 +195,50 @@ function Handle-Client {
     $queryAt = $rawPath.IndexOf('?')
     if ($queryAt -ge 0) { $rawPath = $rawPath.Substring(0, $queryAt) }
 
-    # Drain headers so the client's write completes.
-    while ($true) {
+    # Drain headers so the client's write completes. Bounded: a request that never
+    # ends its header block is a broken client, not a reason to wait forever.
+    $headerLines = 0
+    while ($headerLines -lt 32) {
       $line = $reader.ReadLine()
       if ([string]::IsNullOrEmpty($line)) { break }
+      $headerLines = $headerLines + 1
     }
 
-    $script:Stats.requests = $script:Stats.requests + 1
+    $script:Shared.Requests = [int]$script:Shared.Requests + 1
 
     if ($method -ne 'GET' -and $method -ne 'HEAD') {
-      Send-HttpResponse -Stream $stream -StatusCode 405 -StatusText 'Method Not Allowed' `
-        -Body '{"error":"only GET is supported"}'
+      Send-HttpResponse -Stream $stream -StatusCode 405 -StatusText 'Method Not Allowed' -Body '{"error":"only GET is supported"}'
       return
     }
 
     switch (Get-RouteForPath -Path $rawPath) {
       'now-playing' {
-        Update-Snapshot
-        Send-HttpResponse -Stream $stream -Body (ConvertTo-JsonCompact $script:Latest)
+        # Served from the reader's cached, already-serialised snapshot. No WinRT,
+        # no JSON building, no waiting on the broker.
+        Send-HttpResponse -Stream $stream -Body ([string]$script:Shared.Json)
       }
       'health' {
         $health = @{
           ok = $true
           app_version = $script:AppVersion
           port = $Port
-          pollMs = $PollMs
-          sessions = @($script:Latest.sessions).Count
-          stats = $script:Stats
+          pollMs = [int]$PollMs
+          sessions = [int]$script:Shared.Sessions
+          ready = [bool]$script:Shared.Ready
+          stats = @{
+            polls = [int]$script:Shared.Polls
+            errors = [int]$script:Shared.Errors
+            requests = [int]$script:Shared.Requests
+            consecutiveErrors = [int]$script:Shared.ConsecutiveErrors
+            lastError = $script:Shared.LastError
+            pollAgeMs = (Get-PollAgeMs)
+            startedAt = $script:Shared.StartedAt
+          }
         }
         Send-HttpResponse -Stream $stream -Body (ConvertTo-JsonCompact $health)
       }
       default {
-        Send-HttpResponse -Stream $stream -StatusCode 404 -StatusText 'Not Found' `
-          -Body '{"error":"not found","routes":["/now-playing","/sessions","/health"]}'
+        Send-HttpResponse -Stream $stream -StatusCode 404 -StatusText 'Not Found' -Body '{"error":"not found","routes":["/now-playing","/sessions","/health"]}'
       }
     }
   } catch {
@@ -229,12 +248,84 @@ function Handle-Client {
   }
 }
 
-# --- one-shot mode ---------------------------------------------------------
+# --- the reader runspace ---------------------------------------------------
+#
+# Everything expensive happens here and nowhere else. The loop reads SMTC, turns
+# the snapshot into JSON once, and publishes it through a synchronized hashtable.
+# Errors are counted instead of thrown: the connection loop keeps serving the last
+# good snapshot.
+#
+# A failing broker also makes the reader back off exponentially (up to 60 s). That
+# is what stops a wedged NPSMSvc from being hammered with a fresh blocking WinRT
+# request twice a second - the behaviour that produced ten thousand threads.
 
-if ($Once) {
-  Update-Snapshot -Force
-  Write-Output (ConvertTo-JsonCompact $script:Latest)
-  exit 0
+$script:PollerText = @'
+param(
+  [hashtable] $State,
+  [string] $ScriptPath
+)
+
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+
+. $ScriptPath
+
+$pollMs = __POLLMS__
+$includeThumbnails = __THUMBS__
+$appVersion = '__APPVERSION__'
+$debugLog = '__DEBUGLOG__'
+$emptyJson = '{"app_version":"' + $appVersion + '","os":"Windows","current_session_id":null,"sessions":[]}'
+
+$State.Json = $emptyJson
+$State.Sessions = 0
+$State.Polls = 0
+$State.Errors = 0
+$State.ConsecutiveErrors = 0
+$State.LastError = $null
+$State.PollTicks = [long]0
+$State.Ready = $false
+
+while ($true) {
+  $startedTicks = [DateTime]::UtcNow.Ticks
+  try {
+    $snapshot = Get-SmtcSnapshot -IncludeThumbnail:$includeThumbnails -AppVersion $appVersion
+    $State.Json = ($snapshot | ConvertTo-Json -Depth 12 -Compress)
+    $State.Sessions = @($snapshot.sessions).Count
+    $State.PollTicks = [DateTime]::UtcNow.Ticks
+    $State.Polls = [int]$State.Polls + 1
+    $State.ConsecutiveErrors = 0
+    $State.LastError = $null
+    $State.Ready = $true
+  } catch {
+    $State.Errors = [int]$State.Errors + 1
+    $State.ConsecutiveErrors = [int]$State.ConsecutiveErrors + 1
+    $State.LastError = $_.Exception.Message
+    if (-not $State.Ready) { $State.Json = $emptyJson }
+  }
+
+  $elapsedMs = ([DateTime]::UtcNow.Ticks - $startedTicks) / [TimeSpan]::TicksPerMillisecond
+  $sleepMs = [int]($pollMs - $elapsedMs)
+  if ($State.ConsecutiveErrors -gt 0) {
+    $factor = [Math]::Pow(2, [Math]::Min([int]$State.ConsecutiveErrors, 5))
+    $sleepMs = [int][Math]::Min(60000, $pollMs * $factor)
+  }
+  if ($sleepMs -lt 50) { $sleepMs = 50 }
+
+  if ($debugLog) {
+    try {
+      $line = 'poll=' + $State.Polls + ' errors=' + $State.Errors + ' consecutive=' + $State.ConsecutiveErrors + ' sessions=' + $State.Sessions + ' readMs=' + [int]$elapsedMs + ' sleepMs=' + $sleepMs
+      Add-Content -Path $debugLog -Value $line
+    } catch { }
+  }
+
+  Start-Sleep -Milliseconds $sleepMs
+}
+'@
+
+function Get-LiteralString {
+  # PowerShell single-quoted literal: only the single quote needs escaping.
+  param([string] $Value)
+  return "'" + $Value.Replace("'", "''") + "'"
 }
 
 # --- serve -----------------------------------------------------------------
@@ -250,7 +341,7 @@ try {
   # path is silent and a bare failure would be invisible.
   $alreadyOurs = $false
   try {
-    $probe = Invoke-WebRequest "http://${HostName}:${Port}/health" -UseBasicParsing -TimeoutSec 3
+    $probe = Invoke-WebRequest ('http://' + $HostName + ':' + $Port + '/health') -UseBasicParsing -TimeoutSec 3
     $health = $probe.Content | ConvertFrom-Json
     if ($health.ok -and $health.app_version) { $alreadyOurs = $true }
   } catch {
@@ -258,64 +349,114 @@ try {
   }
 
   if ($alreadyOurs) {
-    Write-Log "another Chorus SMTC bridge is already serving on ${HostName}:${Port} - nothing to do"
+    Write-Log ('another Chorus SMTC bridge is already serving on ' + $HostName + ':' + $Port + ' - nothing to do')
     exit 0
   }
 
-  Write-Host ""
-  Write-Host "  Could not listen on ${HostName}:${Port}" -ForegroundColor Red
-  Write-Host "  $($_.Exception.Message)" -ForegroundColor Red
-  Write-Host "  Another program is using that port. Start the bridge on a different" -ForegroundColor Yellow
-  Write-Host "  one with -Port, or run: install-autostart.bat -Port <n>" -ForegroundColor Yellow
-  Write-Host ""
+  Write-Host ''
+  Write-Host ('  Could not listen on ' + $HostName + ':' + $Port) -ForegroundColor Red
+  Write-Host ('  ' + $_.Exception.Message) -ForegroundColor Red
+  Write-Host '  Another program is using that port. Start the bridge on a different' -ForegroundColor Yellow
+  Write-Host '  one with -Port, or run: install-autostart.bat -Port <n>' -ForegroundColor Yellow
+  Write-Host ''
   exit 1
 }
 
-Write-Log "Chorus built-in SMTC bridge v$($script:AppVersion)"
-Write-Log "listening on http://${HostName}:${Port}/now-playing"
-Write-Log "poll interval ${PollMs}ms"
-try {
-  Update-Snapshot -Force
-  $n = @($script:Latest.sessions).Count
-  Write-Log "first snapshot ok - $n session(s)"
-} catch {
-  Write-Log "first snapshot failed: $($_.Exception.Message)"
+Write-Log ('Chorus built-in SMTC bridge v' + $script:AppVersion)
+Write-Log ('listening on http://' + $HostName + ':' + $Port + '/now-playing')
+Write-Log ('poll interval ' + [int]$PollMs + 'ms (reader in its own runspace)')
+
+$script:Shared = [hashtable]::Synchronized(@{})
+$script:Shared.Json = ''
+$script:Shared.Sessions = 0
+$script:Shared.Polls = 0
+$script:Shared.Errors = 0
+$script:Shared.ConsecutiveErrors = 0
+$script:Shared.LastError = $null
+$script:Shared.PollTicks = [long]0
+$script:Shared.Ready = $false
+$script:Shared.Requests = 0
+$script:Shared.StartedAt = (Get-Date).ToString('o')
+
+$pollerText = $script:PollerText
+$pollerText = $pollerText.Replace('__POLLMS__', [string][int]$PollMs)
+if ($NoThumbnails) {
+  $pollerText = $pollerText.Replace('__THUMBS__', '$false')
+} else {
+  $pollerText = $pollerText.Replace('__THUMBS__', '$true')
 }
+$pollerText = $pollerText.Replace('__APPVERSION__', $script:AppVersion.Replace("'", "''"))
+$pollerText = $pollerText.Replace('__DEBUGLOG__', $DebugLog.Replace("'", "''"))
+
+$runspace = [runspacefactory]::CreateRunspace()
+$runspace.ApartmentState = [System.Threading.ApartmentState]::MTA
+$runspace.ThreadOptions = [System.Management.Automation.Runspaces.PSThreadOptions]::ReuseThread
+$runspace.Open()
+
+$poller = [powershell]::Create()
+$poller.Runspace = $runspace
+[void]$poller.AddScript($pollerText)
+[void]$poller.AddArgument($script:Shared)
+[void]$poller.AddArgument((Join-Path $PSScriptRoot 'smtc.ps1'))
+$pollerHandle = $poller.BeginInvoke()
+
+# The listen socket is already open, so start answering at once. Waiting here for
+# the first snapshot would mean up to 15 s of silently unread connections whenever
+# the broker is wedged - which is exactly when Chorus is probing with a 1.5 s
+# timeout, concludes the bridge is dead, and restarts it forever.
+Write-Log 'reader started; the first snapshot arrives when SMTC answers'
 
 $pending = New-Object System.Collections.ArrayList
 $script:LoopCount = 0
+$script:PollerProblemLogged = $false
+$script:FirstSnapshotLogged = $false
 
 try {
   while ($true) {
     $script:LoopCount = $script:LoopCount + 1
-    if ($DebugLog) {
-      try { Add-Content -Path $DebugLog -Value "loop=$($script:LoopCount) pending=$($pending.Count) polls=$($script:Stats.polls) errors=$($script:Stats.errors) last=$($script:Stats.lastError)" } catch { }
-    }
 
-    # Accept everything that is waiting.
+    # Accept everything that is waiting, but bound it so a flood cannot starve the
+    # loop; the rest is picked up next iteration, 10 ms later.
     while ($listener.Pending()) {
       $client = $listener.AcceptTcpClient()
       $client.NoDelay = $true
       [void]$pending.Add($client)
+      if ($pending.Count -ge 32) { break }
     }
 
-    if ($pending.Count -gt 0) {
-      foreach ($client in @($pending)) {
-        [void]$pending.Remove($client)
-        Handle-Client -Client $client
-      }
-    } else {
-      # Nothing to do: refresh the snapshot so requests never pay for a WinRT trip.
-      Update-Snapshot
-      Start-Sleep -Milliseconds ([Math]::Max(20, [int]($PollMs / 5)))
+    foreach ($client in @($pending)) {
+      [void]$pending.Remove($client)
+      Handle-Client -Client $client
     }
+
+    if ((-not $script:FirstSnapshotLogged) -and $script:Shared.Ready) {
+      $script:FirstSnapshotLogged = $true
+      Write-Log ('first snapshot ok - ' + [int]$script:Shared.Sessions + ' session(s)')
+    }
+
+    if (($poller.InvocationStateInfo.State -eq 'Failed') -and (-not $script:PollerProblemLogged)) {
+      $script:PollerProblemLogged = $true
+      Write-Log ('reader stopped: ' + $poller.InvocationStateInfo.Reason)
+    }
+
+    if ($DebugLog) {
+      try {
+        Add-Content -Path $DebugLog -Value ('loop=' + $script:LoopCount + ' pending=' + $pending.Count + ' polls=' + [int]$script:Shared.Polls + ' errors=' + [int]$script:Shared.Errors + ' last=' + $script:Shared.LastError)
+      } catch { }
+    }
+
+    # Always yield. Without this the loop spins at 100% of a core whenever a client
+    # is connected - which, with Chorus polling, is always.
+    Start-Sleep -Milliseconds 10
   }
 } finally {
+  try { $poller.Stop() } catch { }
+  try { $runspace.Dispose() } catch { }
   if ($null -ne $listener) {
     try { $listener.Stop() } catch { }
   }
   foreach ($client in @($pending)) {
     try { $client.Close() } catch { }
   }
-  Write-Log "stopped"
+  Write-Log 'stopped'
 }

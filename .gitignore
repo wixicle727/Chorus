@@ -28,7 +28,16 @@ npm-debug.log*
 # A locally built executable. Release binaries are attached to GitHub releases, never
 # committed; keeping them out of git avoids an ~82 MB object in the history.
 Chorus.exe
+ChorusDesktop.exe
 Chorus-*-Setup.exe
+*.blob
+/dist/
+/shell/
+shell-src/bin/
+shell-src/obj/
+shell-src/.runtime-stage/
+shell-src/runtime.zip
+geminiremake/
 
 # npm cache, when a restricted machine has to keep it inside the project
 .npm-cache/

@@ -11,28 +11,81 @@
 </head>
 <body>
 <div id="shell">
+  <!-- ------------------------------ titlebar ------------------------------- -->
+  <header id="titlebar">
+    <div class="titlebar-title">
+      <svg width="16" height="16" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="8" y="7" width="16" height="3.5" rx="1.75" fill="var(--text-tertiary)" />
+        <rect x="3" y="14.25" width="26" height="3.5" rx="1.75" fill="var(--accent)" />
+        <rect x="8" y="21.5" width="16" height="3.5" rx="1.75" fill="var(--text-tertiary)" />
+      </svg>
+      <span>Chorus</span>
+    </div>
+    <div id="winControls">
+      <button class="win-btn" id="winMin" title="Minimize" aria-label="Minimize">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="6" y1="12" x2="18" y2="12"/></svg>
+      </button>
+      <button class="win-btn" id="winMax" title="Maximize" aria-label="Maximize">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
+      </button>
+      <button class="win-btn close" id="winClose" title="Close" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="7" y1="7" x2="17" y2="17"/><line x1="17" y1="7" x2="7" y2="17"/></svg>
+      </button>
+    </div>
+  </header>
+
   <!-- ------------------------------- sidebar ------------------------------- -->
   <nav id="nav">
     <div class="brand">
-      <div class="mark">♪</div>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32">
+          <rect class="bar-side" x="8" y="6.5" width="16" height="4" rx="2" />
+          <rect class="bar-mid" x="2" y="14" width="28" height="4.2" rx="2.1" />
+          <rect class="bar-side" x="8" y="21.5" width="16" height="4" rx="2" />
+        </svg>
+      </div>
       <div>
         <h1>Chorus</h1>
         <p>OBS overlay control</p>
       </div>
     </div>
 
-    <button class="nav-item" data-page="now" aria-current="page"><span class="ico">▶</span><span>Now playing</span></button>
-    <button class="nav-item" data-page="lyrics"><span class="ico">☰</span><span>Lyrics</span><span class="badge" id="navLyricBadge" hidden>!</span></button>
-    <button class="nav-item" data-page="style"><span class="ico">✎</span><span>Style</span></button>
-    <button class="nav-item" data-page="obs"><span class="ico">▣</span><span>OBS setup</span></button>
+    <button class="nav-item" data-page="now" aria-current="page">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></svg></span>
+      <span>Now playing</span>
+    </button>
+    <button class="nav-item" data-page="lyrics">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span>
+      <span>Lyrics</span>
+      <span class="badge" id="navLyricBadge" hidden>!</span>
+    </button>
+    <button class="nav-item" data-page="style">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+      <span>Style</span>
+    </button>
+    <button class="nav-item" data-page="obs">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></span>
+      <span>OBS setup</span>
+    </button>
     <div class="nav-sep"></div>
-    <button class="nav-item" data-page="cache"><span class="ico">▤</span><span>Cache &amp; history</span></button>
-    <button class="nav-item" data-page="app"><span class="ico">⚙</span><span>Application</span></button>
-    <button class="nav-item" data-page="about"><span class="ico">?</span><span>About</span></button>
+    <button class="nav-item" data-page="cache">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg></span>
+      <span>Cache &amp; history</span>
+    </button>
+    <button class="nav-item" data-page="app">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>
+      <span>Application</span>
+    </button>
+    <button class="nav-item" data-page="about">
+      <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span>
+      <span>About</span>
+    </button>
 
-    <div style="margin-top:auto; padding:14px 12px 4px; display:flex; align-items:center; gap:8px;">
+    <div class="nav-footer">
       <span class="chip" id="connChip">connecting</span>
-      <button class="btn ghost small" id="themeBtn" title="Toggle dark mode">◐</button>
+      <button class="btn ghost small" id="themeBtn" title="Toggle dark mode" aria-label="Toggle dark mode">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor"/></svg>
+      </button>
     </div>
   </nav>
 
@@ -335,8 +388,78 @@
             <div class="control"><label class="switch"><input type="checkbox" id="karaoke" /><span class="track"></span></label></div>
           </div>
           <div class="row">
+            <div class="info"><div class="t">Karaoke colour source</div><div class="d">Use a fixed colour or automatically pick a vivid colour from the album cover.</div></div>
+            <div class="control">
+              <select class="dropdown" id="karaokeColorMode">
+                <option value="custom">Custom colour</option>
+                <option value="cover">From album cover</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
             <div class="info"><div class="t">Sung colour</div><div class="d">What the filled part of the line turns. The rest stays in <em>Active line</em>.</div></div>
             <div class="control"><input type="color" id="karaokeColor" /><input type="text" id="karaokeColorHex" style="width:100px" /></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title"><span class="ico">◈</span>Surface</div>
+        <div class="card">
+          <div class="row">
+            <div class="info">
+              <div class="t">Lyrics style</div>
+              <div class="d">Translucent makes the words themselves see-through so the scene shows through the text.</div>
+            </div>
+            <div class="control">
+              <select class="dropdown" id="surface">
+                <option value="solid">Solid</option>
+                <option value="glass">Translucent</option>
+                <option value="white-glass">Translucent (white fill)</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <div class="info">
+              <div class="t">Lyrics opacity</div>
+              <div class="d">Transparency of the lyric text when Translucent is active.</div>
+            </div>
+            <div class="control">
+              <input type="range" id="glassTextOpacity" min="0.2" max="1" step="0.01" />
+              <span class="value-readout" id="glassTextOpacityVal">0.78</span>
+            </div>
+          </div>
+          <div class="row">
+            <div class="info">
+              <div class="t">Now-playing plate</div>
+              <div class="d">Solid or translucent frosted glass card behind the now-playing widget.</div>
+            </div>
+            <div class="control">
+              <select class="dropdown" id="npSurface">
+                <option value="solid">Solid</option>
+                <option value="glass">Translucent</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <div class="info">
+              <div class="t">Glass blur</div>
+              <div class="d">Backdrop blur strength for the translucent now-playing card.</div>
+            </div>
+            <div class="control">
+              <input type="range" id="glassBlurPx" min="0" max="64" step="1" />
+              <span class="value-readout" id="glassBlurPxVal">26 px</span>
+            </div>
+          </div>
+          <div class="row">
+            <div class="info">
+              <div class="t">Card opacity</div>
+              <div class="d">Opacity of the translucent now-playing plate.</div>
+            </div>
+            <div class="control">
+              <input type="range" id="glassOpacity" min="0.1" max="0.95" step="0.01" />
+              <span class="value-readout" id="glassOpacityVal">0.58</span>
+            </div>
           </div>
         </div>
       </div>
@@ -630,6 +753,32 @@
               </select>
             </div>
           </div>
+          <div class="row">
+            <div class="info">
+              <div class="t">Theme colour</div>
+              <div class="d">Pick a Material You accent colour for the control panel.</div>
+            </div>
+            <div class="control">
+              <div class="theme-swatches" id="themeSwatches">
+                <button class="swatch" type="button" data-theme-color="#a4dba0" style="background:#a4dba0" aria-label="Sage"></button>
+                <button class="swatch" type="button" data-theme-color="#7cc8ff" style="background:#7cc8ff" aria-label="Sky"></button>
+                <button class="swatch" type="button" data-theme-color="#c9b3ff" style="background:#c9b3ff" aria-label="Lavender"></button>
+                <button class="swatch" type="button" data-theme-color="#ffb0c8" style="background:#ffb0c8" aria-label="Rose"></button>
+                <button class="swatch" type="button" data-theme-color="#f5c77e" style="background:#f5c77e" aria-label="Amber"></button>
+                <button class="swatch" type="button" data-theme-color="#7fd8d0" style="background:#7fd8d0" aria-label="Teal"></button>
+              </div>
+              <input type="color" id="themeColor" value="#7cc8ff" aria-label="Custom theme colour" />
+            </div>
+          </div>
+          <div class="row">
+            <div class="info">
+              <div class="t">First-time setup</div>
+              <div class="d">Re-run the quick setup wizard to pick language, platform, lyric sources and overlay style.</div>
+            </div>
+            <div class="control">
+              <button class="btn small" id="runSetupBtn">Run setup</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -817,6 +966,130 @@
   </main>
 </div>
 
+<div class="setup-backdrop" id="setupBackdrop" hidden role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+  <div class="setup-modal">
+    <div class="setup-header">
+      <div class="setup-header-top">
+        <div class="setup-brand">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect class="bar-side" x="8" y="6.5" width="16" height="4" rx="2" />
+            <rect class="bar-mid" x="2" y="14" width="28" height="4.2" rx="2.1" />
+            <rect class="bar-side" x="8" y="21.5" width="16" height="4" rx="2" />
+          </svg>
+          <div>
+            <div class="setup-brand-title" id="setupTitle">Welcome to Chorus</div>
+            <div class="setup-brand-sub">Quick setup</div>
+          </div>
+        </div>
+        <button class="btn ghost small" id="setupSkip" type="button">Skip</button>
+      </div>
+      <div class="setup-progress" id="setupProgress">
+        <div class="setup-seg active"></div>
+        <div class="setup-seg"></div>
+        <div class="setup-seg"></div>
+        <div class="setup-seg"></div>
+      </div>
+    </div>
+
+    <div class="setup-body">
+      <!-- Step 1: Language & Theme -->
+      <div class="setup-step active" data-step="0">
+        <h3 class="setup-step-title">Choose your language</h3>
+        <p class="setup-step-desc">Applies to this control panel and both OBS overlays.</p>
+        <div class="setup-lang-grid" id="setupLangGrid">
+          <button class="setup-choice" type="button" data-setup-lang="en">
+            <span class="c-title">English</span>
+            <span class="c-sub">Default</span>
+          </button>
+          <button class="setup-choice" type="button" data-setup-lang="zh-Hans">
+            <span class="c-title">简体中文</span>
+            <span class="c-sub">Simplified Chinese</span>
+          </button>
+          <button class="setup-choice" type="button" data-setup-lang="zh-Hant">
+            <span class="c-title">繁體中文</span>
+            <span class="c-sub">Traditional Chinese</span>
+          </button>
+        </div>
+
+        <div class="setup-section-label" style="margin-top:22px">Theme colour</div>
+        <div class="setup-theme-card">
+          <div class="setup-theme-info">
+            <div class="c-sub">Pick a Material You accent colour for the control panel.</div>
+          </div>
+          <div class="setup-theme-controls">
+            <div class="theme-swatches" id="setupThemeSwatches">
+              <button class="swatch" type="button" data-setup-theme="#a4dba0" style="background:#a4dba0" aria-label="Sage"></button>
+              <button class="swatch" type="button" data-setup-theme="#7cc8ff" style="background:#7cc8ff" aria-label="Sky"></button>
+              <button class="swatch" type="button" data-setup-theme="#c9b3ff" style="background:#c9b3ff" aria-label="Lavender"></button>
+              <button class="swatch" type="button" data-setup-theme="#ffb0c8" style="background:#ffb0c8" aria-label="Rose"></button>
+              <button class="swatch" type="button" data-setup-theme="#f5c77e" style="background:#f5c77e" aria-label="Amber"></button>
+              <button class="swatch" type="button" data-setup-theme="#7fd8d0" style="background:#7fd8d0" aria-label="Teal"></button>
+            </div>
+            <input type="color" id="setupThemeColor" value="#7cc8ff" aria-label="Custom theme colour" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: Music Platform -->
+      <div class="setup-step" data-step="1">
+        <h3 class="setup-step-title">Where do you play music?</h3>
+        <p class="setup-step-desc">Chorus will follow this player first whenever it has a track loaded.</p>
+        <div class="setup-platform-grid" id="setupPlatformGrid"></div>
+      </div>
+
+      <!-- Step 3: Lyrics Providers & Main Source -->
+      <div class="setup-step" data-step="2">
+        <h3 class="setup-step-title">Lyrics sources</h3>
+        <p class="setup-step-desc">Choose your main lyric source and which providers Chorus should search.</p>
+        <div class="setup-section-label">Main lyric source</div>
+        <div class="setup-pills" id="setupMainSource"></div>
+        <div class="setup-section-label">Enabled providers</div>
+        <div class="setup-provider-list" id="setupProviderList"></div>
+      </div>
+
+      <!-- Step 4: Lyrics Display Style -->
+      <div class="setup-step" data-step="3">
+        <h3 class="setup-step-title">Lyrics display style</h3>
+        <p class="setup-step-desc">Pick how lyrics look over your stream. You can change this anytime in Style.</p>
+        <div class="setup-style-grid" id="setupStyleGrid">
+          <button class="setup-style-card" type="button" data-setup-surface="solid">
+            <div class="setup-style-preview mode-solid" aria-hidden="true">
+              <div class="p-main"><span class="p-fill">La la</span> la</div>
+              <div class="p-sub">♪</div>
+            </div>
+            <span class="c-title">Solid</span>
+            <span class="c-sub">Crisp opaque text with drop shadow.</span>
+          </button>
+          <button class="setup-style-card" type="button" data-setup-surface="glass">
+            <div class="setup-style-preview mode-glass" aria-hidden="true">
+              <div class="p-main"><span class="p-fill">La la</span> la</div>
+              <div class="p-sub">♪</div>
+            </div>
+            <span class="c-title">Translucent</span>
+            <span class="c-sub">See-through glassy text with colour fill.</span>
+          </button>
+          <button class="setup-style-card" type="button" data-setup-surface="white-glass">
+            <div class="setup-style-preview mode-white-glass" aria-hidden="true">
+              <div class="p-main"><span class="p-fill">La la</span> la</div>
+              <div class="p-sub">♪</div>
+            </div>
+            <span class="c-title">Translucent (white fill)</span>
+            <span class="c-sub">Pure glassy text with white-only fill.</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="setup-footer">
+      <button class="btn" id="setupBack" type="button" hidden>Back</button>
+      <div class="setup-footer-right">
+        <button class="btn primary" id="setupNext" type="button">Next</button>
+        <button class="btn primary" id="setupFinish" type="button" hidden>Finish</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script type="module">
@@ -825,6 +1098,7 @@
  * ------------------------------------------------------------------ */
 
 import { setLanguage, normaliseLanguage } from '/js/i18n.js';
+import { safeImageUrl, safeExternalUrl } from '/js/shared.js';
 
 const $ = (id) => document.getElementById(id);
 let state = null;
@@ -872,32 +1146,69 @@ function debounce(fn, ms = 180) {
   };
 }
 
-const saveConfig = debounce(async (patch, message) => {
-  try {
-    const result = await api('/api/config', { method: 'PUT', body: JSON.stringify(patch) });
-    config = result.config;
-    if (message) toast(message);
-  } catch (err) {
-    toast(`Could not save: ${err.message}`, true);
+function mergePatch(target, source) {
+  const out = { ...target };
+  for (const [k, v] of Object.entries(source ?? {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) {
+      out[k] = mergePatch(out[k], v);
+    } else {
+      out[k] = v;
+    }
   }
-}, 200);
+  return out;
+}
+
+/** Coalescing debounced config saver that returns a real Promise so callers can `await saveConfig(...)`. */
+let pendingPatch = null;
+let pendingMessage = null;
+let pendingResolvers = [];
+let saveTimer = null;
+
+function saveConfig(patch, message) {
+  pendingPatch = pendingPatch ? mergePatch(pendingPatch, patch) : patch;
+  if (message) pendingMessage = message;
+  return new Promise((resolve) => {
+    pendingResolvers.push(resolve);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      const toSend = pendingPatch;
+      const msg = pendingMessage;
+      const resolvers = pendingResolvers;
+      pendingPatch = null;
+      pendingMessage = null;
+      pendingResolvers = [];
+      saveTimer = null;
+      try {
+        const result = await api('/api/config', { method: 'PUT', body: JSON.stringify(toSend) });
+        config = result.config;
+        if (msg) toast(msg);
+        for (const r of resolvers) r(config);
+      } catch (err) {
+        toast(`Could not save: ${err.message}`, true);
+        for (const r of resolvers) r(null);
+      }
+    }, 180);
+  });
+}
 
 /* ---------------------------------- nav --------------------------------- */
 
 const navButtons = [...document.querySelectorAll('.nav-item')];
+const validPages = new Set(navButtons.map((btn) => btn.dataset.page));
 function showPage(name) {
+  const target = validPages.has(name) ? name : 'now';
   for (const btn of navButtons) {
-    btn.setAttribute('aria-current', btn.dataset.page === name ? 'page' : 'false');
+    btn.setAttribute('aria-current', btn.dataset.page === target ? 'page' : 'false');
   }
   for (const page of document.querySelectorAll('.page')) {
-    page.classList.toggle('active', page.id === `page-${name}`);
+    page.classList.toggle('active', page.id === `page-${target}`);
   }
   $('main').scrollTop = 0;
-  location.hash = name;
+  location.hash = target;
 
   // Opening About is the natural moment to check for a newer release. The server caches
   // the answer, so this does not hit GitHub on every visit.
-  if (name === 'about') refreshUpdate('fresh');
+  if (target === 'about') refreshUpdate('fresh');
 }
 for (const btn of navButtons) btn.addEventListener('click', () => showPage(btn.dataset.page));
 if (location.hash) showPage(location.hash.slice(1));
@@ -905,14 +1216,137 @@ if (location.hash) showPage(location.hash.slice(1));
 /* --------------------------------- theme -------------------------------- */
 
 const THEME_KEY = 'chorus-theme';
+const THEME_COLOR_KEY = 'chorus-theme-color';
+
+function hexToHsl(hex) {
+  const clean = String(hex ?? '').replace('#', '');
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return { h: 205, s: 100, l: 74 };
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+    else if (max === g) h = ((b - r) / d + 2) * 60;
+    else h = ((r - g) / d + 4) * 60;
+  }
+  return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+/** Generate a cohesive Material 3 tonal palette from a single seed colour. */
+function applyThemeColor(hex) {
+  const valid = /^#[0-9a-f]{6}$/i.test(String(hex ?? '')) ? hex.toLowerCase() : '#7cc8ff';
+  localStorage.setItem(THEME_COLOR_KEY, valid);
+  const { h, s } = hexToHsl(valid);
+  const sat = Math.min(Math.max(s, 28), 78);
+  const dark = document.documentElement.dataset.theme !== 'light';
+  const root = document.documentElement.style;
+
+  if (dark) {
+    root.setProperty('--bg-window', `hsl(${h} ${Math.min(sat, 18)}% 7%)`);
+    root.setProperty('--bg-nav', `hsl(${h} ${Math.min(sat, 16)}% 9%)`);
+    root.setProperty('--bg-base', `hsl(${h} ${Math.min(sat, 16)}% 9%)`);
+    root.setProperty('--bg-card', `hsl(${h} ${Math.min(sat, 15)}% 11.5%)`);
+    root.setProperty('--bg-card-solid', `hsl(${h} ${Math.min(sat, 15)}% 11.5%)`);
+    root.setProperty('--bg-elevated', `hsl(${h} ${Math.min(sat, 16)}% 14.5%)`);
+    root.setProperty('--bg-input', `hsl(${h} ${Math.min(sat, 15)}% 15%)`);
+    root.setProperty('--bg-input-focus', `hsl(${h} ${Math.min(sat, 16)}% 18%)`);
+    root.setProperty('--bg-surface', `hsl(${h} ${Math.min(sat, 15)}% 14%)`);
+    root.setProperty('--bg-surface-hover', `hsl(${h} ${Math.min(sat, 16)}% 19%)`);
+    root.setProperty('--accent', `hsl(${h} ${sat}% 75%)`);
+    root.setProperty('--accent-hover', `hsl(${h} ${sat}% 82%)`);
+    root.setProperty('--accent-container', `hsl(${h} ${Math.min(sat, 34)}% 23%)`);
+    root.setProperty('--accent-container-hover', `hsl(${h} ${Math.min(sat, 34)}% 28%)`);
+    root.setProperty('--accent-tint', `hsla(${h} ${sat}% 75% / 0.14)`);
+    root.setProperty('--accent-ring', `hsla(${h} ${sat}% 75% / 0.28)`);
+    root.setProperty('--accent-text', `hsl(${h} ${Math.min(sat, 45)}% 11%)`);
+    root.setProperty('--secondary-container', `hsl(${(h + 45) % 360} 32% 19%)`);
+    root.setProperty('--on-secondary-container', `hsl(${(h + 45) % 360} 55% 85%)`);
+  } else {
+    root.setProperty('--bg-window', `hsl(${h} ${Math.min(sat, 28)}% 96%)`);
+    root.setProperty('--bg-nav', `hsl(${h} ${Math.min(sat, 25)}% 93%)`);
+    root.setProperty('--bg-base', `hsl(${h} ${Math.min(sat, 25)}% 93%)`);
+    root.setProperty('--bg-card', '#ffffff');
+    root.setProperty('--bg-card-solid', '#ffffff');
+    root.setProperty('--bg-elevated', `hsl(${h} ${Math.min(sat, 28)}% 91%)`);
+    root.setProperty('--bg-input', `hsl(${h} ${Math.min(sat, 25)}% 94%)`);
+    root.setProperty('--bg-input-focus', '#ffffff');
+    root.setProperty('--bg-surface', '#ffffff');
+    root.setProperty('--bg-surface-hover', `hsl(${h} ${Math.min(sat, 26)}% 91%)`);
+    root.setProperty('--accent', `hsl(${h} ${Math.min(sat + 10, 68)}% 34%)`);
+    root.setProperty('--accent-hover', `hsl(${h} ${Math.min(sat + 10, 68)}% 28%)`);
+    root.setProperty('--accent-container', `hsl(${h} ${Math.min(sat, 50)}% 85%)`);
+    root.setProperty('--accent-container-hover', `hsl(${h} ${Math.min(sat, 50)}% 80%)`);
+    root.setProperty('--accent-tint', `hsla(${h} ${sat}% 34% / 0.11)`);
+    root.setProperty('--accent-ring', `hsla(${h} ${sat}% 34% / 0.22)`);
+    root.setProperty('--accent-text', '#ffffff');
+    root.setProperty('--secondary-container', `hsl(${(h + 45) % 360} 45% 87%)`);
+    root.setProperty('--on-secondary-container', `hsl(${(h + 45) % 360} 55% 15%)`);
+  }
+
+  const picker = $('themeColor');
+  if (picker && picker.value.toLowerCase() !== valid) picker.value = valid;
+  for (const btn of document.querySelectorAll('#themeSwatches .swatch')) {
+    btn.classList.toggle('active', btn.dataset.themeColor?.toLowerCase() === valid);
+  }
+
+  // Sync the native WPF WebView2 titlebar colours in real time.
+  if (window.chrome?.webview?.postMessage) {
+    const hslToHex = (hue, satPct, lightPct) => {
+      const l = lightPct / 100;
+      const a = (satPct / 100) * Math.min(l, 1 - l);
+      const f = (n) => {
+        const k = (n + hue / 30) % 12;
+        const c = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+        return Math.round(255 * c).toString(16).padStart(2, '0');
+      };
+      return `#${f(0)}${f(8)}${f(4)}`;
+    };
+    window.chrome.webview.postMessage({
+      type: 'theme',
+      windowBg: dark ? hslToHex(h, Math.min(sat, 18), 7) : hslToHex(h, Math.min(sat, 28), 96),
+      navBg: dark ? hslToHex(h, Math.min(sat, 16), 9) : hslToHex(h, Math.min(sat, 25), 93),
+      border: dark ? hslToHex(h, Math.min(sat, 16), 18) : hslToHex(h, Math.min(sat, 20), 82),
+      accent: dark ? hslToHex(h, sat, 75) : hslToHex(h, Math.min(sat + 10, 68), 34),
+      textPrimary: dark ? '#e3e7e1' : '#181d17',
+      textSecondary: dark ? '#b4bdb2' : '#434941',
+      hoverBg: dark ? hslToHex(h, Math.min(sat, 26), 18) : hslToHex(h, Math.min(sat, 28), 86),
+      pressBg: dark ? hslToHex(h, Math.min(sat, 34), 23) : hslToHex(h, Math.min(sat, 35), 80),
+    });
+  }
+}
+
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(THEME_KEY, theme);
+  applyThemeColor(localStorage.getItem(THEME_COLOR_KEY) ?? '#7cc8ff');
 }
 applyTheme(localStorage.getItem(THEME_KEY) ?? 'dark');
 $('themeBtn').addEventListener('click', () => {
   applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   updateOverlayUrl();
+});
+
+// Custom frameless window controls: only show #titlebar when hosted in a frameless Electron window.
+if (window.chorusDesktop?.frameless) {
+  document.documentElement.classList.add('frameless');
+}
+$('winMin')?.addEventListener('click', () => {
+  if (window.chorusDesktop?.minimize) window.chorusDesktop.minimize();
+  else window.blur();
+});
+$('winMax')?.addEventListener('click', () => {
+  if (window.chorusDesktop?.maximize) window.chorusDesktop.maximize();
+  else if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+  else document.exitFullscreen?.().catch(() => {});
+});
+$('winClose')?.addEventListener('click', () => {
+  if (window.chorusDesktop?.close) window.chorusDesktop.close();
+  else window.close();
 });
 
 /* ------------------------------ provider UI ----------------------------- */
@@ -1082,8 +1516,17 @@ function setControlsFromConfig() {
   $('npHideWhenIdle').checked = np.hideWhenIdle !== false;
   $('npHideOnPause').checked = Boolean(np.hideOnPause);
   $('npPlateStyle').value = np.plateStyle === 'blur' ? 'blur' : 'cover';
+  $('npSurface').value = np.surface === 'solid' ? 'solid' : 'glass';
+  $('surface').value = ['solid', 'glass', 'white-glass'].includes(o.surface) ? o.surface : 'glass';
+  $('karaokeColorMode').value = o.karaokeColorMode === 'cover' ? 'cover' : 'custom';
+  $('glassTextOpacity').value = o.glassTextOpacity ?? 0.78;
+  $('glassTextOpacityVal').textContent = Number(o.glassTextOpacity ?? 0.78).toFixed(2);
+  $('glassBlurPx').value = o.glassBlurPx ?? 26;
+  $('glassBlurPxVal').textContent = `${o.glassBlurPx ?? 26} px`;
+  $('glassOpacity').value = o.glassOpacity ?? 0.58;
+  $('glassOpacityVal').textContent = Number(o.glassOpacity ?? 0.58).toFixed(2);
   $('npWidth').value = np.widthPx ?? 500;
-  $('npFontSize').value = np.fontSizePx ?? 20;
+  $('npFontSize').value = np.fontSizePx ?? 18;
   $('npRadius').value = np.borderRadiusPx ?? 20;
   $('npTextAlign').value = np.textAlign ?? 'left';
 
@@ -1109,6 +1552,15 @@ function wireControls() {
     setLanguage(e.target.value);
     await saveConfig({ app: { language: e.target.value } });
   });
+  const setThemeColor = (hex) => {
+    applyThemeColor(hex);
+    saveConfig({ app: { themeColor: hex } });
+  };
+  for (const btn of document.querySelectorAll('#themeSwatches .swatch')) {
+    btn.addEventListener('click', () => setThemeColor(btn.dataset.themeColor));
+  }
+  $('themeColor')?.addEventListener('input', (e) => applyThemeColor(e.target.value));
+  $('themeColor')?.addEventListener('change', (e) => setThemeColor(e.target.value));
   $('primaryPlatform').addEventListener('change', (e) => saveConfig({ source: { primaryPlatform: e.target.value } }, 'Primary platform updated'));
   $('smtcUrl').addEventListener('change', (e) => saveConfig({ smtc: { url: e.target.value.trim() } }, 'Address saved'));
   $('smtcTest').addEventListener('click', async () => {
@@ -1178,6 +1630,12 @@ function wireControls() {
   }
 
   bindSelect('alignment', 'overlay.alignment');
+  bindSelect('surface', 'overlay.surface');
+  bindSelect('karaokeColorMode', 'overlay.karaokeColorMode');
+  bindRange('glassTextOpacity', 'overlay.glassTextOpacity', 'glassTextOpacityVal', (v) => Number(v).toFixed(2));
+  bindRange('glassBlurPx', 'overlay.glassBlurPx', 'glassBlurPxVal', (v) => `${v} px`);
+  bindRange('glassOpacity', 'overlay.glassOpacity', 'glassOpacityVal', (v) => Number(v).toFixed(2));
+  bindSelect('npSurface', 'nowPlaying.surface');
   bindCheckbox('showTranslation', 'overlay.showTranslation');
   bindCheckbox('translationAsMain', 'overlay.translationAsMain');
   bindCheckbox('showPlaceholder', 'overlay.showPlaceholder');
@@ -1206,23 +1664,26 @@ function wireControls() {
   }
   for (const [id, path, min, max, fallback] of [
     ['npWidth', 'nowPlaying.widthPx', 200, 1920, 500],
-    ['npFontSize', 'nowPlaying.fontSizePx', 8, 96, 20],
+    ['npFontSize', 'nowPlaying.fontSizePx', 8, 96, 18],
     ['npRadius', 'nowPlaying.borderRadiusPx', 0, 60, 20],
   ]) {
-    $(id).addEventListener('change', () => {
+    $(id).addEventListener('change', async () => {
       const raw = Number($(id).value);
       const value = Number.isFinite(raw) ? Math.min(max, Math.max(min, raw)) : fallback;
       $(id).value = value;
-      saveConfig(buildPatch(path, value));
+      await saveConfig(buildPatch(path, value));
+      refreshNowPlayingPreview();
     });
   }
   bindSelect('npTextAlign', 'nowPlaying.textAlign');
   bindSelect('npPlateStyle', 'nowPlaying.plateStyle');
 
-  // Reload the preview after any now-playing change. The page picks its settings up over the
-  // socket, so a reload is what shows the effect.
-  for (const id of npIds) {
-    $(id).addEventListener('change', () => setTimeout(refreshNowPlayingPreview, 150));
+  // Reload the preview after the coalesced saveConfig completes so it never races the PUT.
+  for (const id of npIds.filter((x) => !['npWidth', 'npFontSize', 'npRadius'].includes(x))) {
+    $(id).addEventListener('change', async () => {
+      await saveConfig({});
+      refreshNowPlayingPreview();
+    });
   }
   $('reloadNowPlayingPreview').addEventListener('click', () => refreshNowPlayingPreview());
 
@@ -1272,11 +1733,18 @@ function wireControls() {
   $('debugMode').addEventListener('change', () => { updateOverlayUrl(); refreshPreview(); });
   $('showProgress').addEventListener('change', () => { updateOverlayUrl(); refreshPreview(); });
 
+  const openInDefaultBrowser = async (url) => {
+    try {
+      await api('/api/open-external', { method: 'POST', body: JSON.stringify({ url }) });
+    } catch {
+      window.open(url, '_blank');
+    }
+  };
   $('copyOverlayUrl').addEventListener('click', () => copy($('overlayUrl').value, 'Overlay URL copied — paste it into the OBS browser source'));
-  $('openOverlay').addEventListener('click', () => window.open($('overlayUrl').value, '_blank'));
-  $('openOverlay2').addEventListener('click', () => window.open($('overlayUrl').value, '_blank'));
+  $('openOverlay').addEventListener('click', () => openInDefaultBrowser($('overlayUrl').value));
+  $('openOverlay2').addEventListener('click', () => openInDefaultBrowser($('overlayUrl').value));
   $('copyNowPlayingUrl').addEventListener('click', () => copy($('nowPlayingUrl').value, 'Now playing URL copied — paste it into a second OBS browser source'));
-  $('openNowPlaying').addEventListener('click', () => window.open($('nowPlayingUrl').value, '_blank'));
+  $('openNowPlaying').addEventListener('click', () => openInDefaultBrowser($('nowPlayingUrl').value));
   $('copyControlUrl').addEventListener('click', () => copy($('controlUrl').value, 'Control panel URL copied'));
 
   $('healthCheck').addEventListener('click', checkHealth);
@@ -1292,6 +1760,7 @@ function wireControls() {
     if (!confirm('Reset all overlay style settings to their defaults?')) return;
     await api('/api/config', { method: 'PUT', body: JSON.stringify({ overlay: DEFAULTS_FOR_RESET }) });
     config = await api('/api/config');
+    overlaysIdleOpacity = config.overlay?.idleOpacity ?? DEFAULTS_FOR_RESET.idleOpacity;
     setControlsFromConfig();
     toast('Style reset');
   });
@@ -1397,11 +1866,14 @@ async function refreshUpdate(mode = false) {
     chip.className = 'chip';
 
     if (!info.ok) {
-      // Not being able to reach GitHub is not a failure worth alarming anyone about.
       status.textContent = info.reason ?? 'Could not check for updates.';
       callout.hidden = false;
       callout.className = 'callout warn';
-      callout.innerHTML = `<span class="ico">!</span><div>Could not check for updates: ${escapeHtml(info.reason ?? 'unknown reason')}. <a href="${info.releasesUrl}" target="_blank" rel="noreferrer">Open the releases page</a> instead.</div>`;
+      const safeReleases = safeExternalUrl(info.releasesUrl);
+      const linkHtml = safeReleases
+        ? ` <a href="${escapeHtml(safeReleases)}" target="_blank" rel="noreferrer">Open the releases page</a> instead.`
+        : '';
+      callout.innerHTML = `<span class="ico">!</span><div>Could not check for updates: ${escapeHtml(info.reason ?? 'unknown reason')}.${linkHtml}</div>`;
       return;
     }
 
@@ -1417,10 +1889,15 @@ async function refreshUpdate(mode = false) {
     status.textContent = `Version ${info.latest} is available${when ? ` (${when})` : ''}.`;
     callout.hidden = false;
     callout.className = 'callout ok';
-    callout.innerHTML = `<span class="ico">↓</span><div><strong>Chorus ${escapeHtml(info.latest)} is available.</strong> You have ${escapeHtml(info.current)}. <a href="${info.pageUrl}" target="_blank" rel="noreferrer">See the release</a>.</div>`;
+    const safePage = safeExternalUrl(info.pageUrl);
+    const releaseLink = safePage
+      ? ` <a href="${escapeHtml(safePage)}" target="_blank" rel="noreferrer">See the release</a>.`
+      : '';
+    callout.innerHTML = `<span class="ico">↓</span><div><strong>Chorus ${escapeHtml(info.latest)} is available.</strong> You have ${escapeHtml(info.current)}.${releaseLink}</div>`;
 
-    if (info.downloadUrl) {
-      download.href = info.downloadUrl;
+    const safeDownload = safeExternalUrl(info.downloadUrl);
+    if (safeDownload) {
+      download.href = safeDownload;
       download.hidden = false;
     }
     // The in-app installer needs an asset it knows how to apply.
@@ -1562,7 +2039,7 @@ function wireApplicationPage() {
   $('copyAutostartCommand').addEventListener('click', () => copy($('autostartCommand').textContent, 'Start-up command copied'));
   $('copyDataPath').addEventListener('click', () => copy($('appDataDir').textContent, 'Path copied'));
 
-  $('openLogs').addEventListener('click', async () => {
+  const loadServerLog = async () => {
     try {
       const data = await api('/api/log?lines=200');
       const view = $('logView');
@@ -1571,7 +2048,9 @@ function wireApplicationPage() {
         ? `${data.path}\n${'─'.repeat(60)}\n${(data.lines ?? []).join('\n')}`
         : `No log file yet at ${data.path}.\nIt is created when Chorus runs in the background from the tray.`;
     } catch (err) { toast(err.message, true); }
-  });
+  };
+  $('openLogs').addEventListener('click', loadServerLog);
+  $('viewLog').addEventListener('click', loadServerLog);
 
   $('quitApp').addEventListener('click', async () => {
     if (!confirm('Stop the Chorus server?\n\nThe OBS overlay will stop updating.')) return;
@@ -1630,6 +2109,11 @@ const DEFAULTS_FOR_RESET = {
   colorActive: '#ffffff',
   karaoke: false,
   karaokeColor: '#4cc2ff',
+  karaokeColorMode: 'custom',
+  surface: 'glass',
+  glassBlurPx: 26,
+  glassOpacity: 0.58,
+  glassTextOpacity: 0.78,
   shadow: 3,
   uppercase: false,
   showPlaceholder: true,
@@ -1673,18 +2157,28 @@ function refreshNowPlayingPreview() {
 
 /* ------------------------------ live state ------------------------------ */
 
+let lastArtThumb = undefined;
+
 function renderState(next) {
   state = next;
   const track = next.track;
   const lyrics = next.lyrics ?? {};
   const playback = next.playback ?? {};
 
-  // Player card
-  const artBox = $('artBox');
-  if (track?.thumbnail) {
-    artBox.innerHTML = `<img alt="" src="${track.thumbnail}" />`;
-  } else {
-    artBox.textContent = '♪';
+  // Player card — diff artwork URL so the image does not flicker on every lyric tick.
+  const safeThumb = safeImageUrl(track?.thumbnail);
+  if (safeThumb !== lastArtThumb) {
+    lastArtThumb = safeThumb;
+    const artBox = $('artBox');
+    artBox.textContent = '';
+    if (safeThumb) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = safeThumb;
+      artBox.appendChild(img);
+    } else {
+      artBox.textContent = '♪';
+    }
   }
   $('trackTitle').textContent = track?.title || 'Nothing playing';
   $('trackArtist').textContent = track?.artist || '—';
@@ -1981,7 +2475,7 @@ async function loadCache(page = 0) {
           <td><span class="chip ${item.status === 'matched' ? 'ok' : 'warn'}">${escapeHtml(item.providerLabel ?? item.status)}</span></td>
           <td>${item.lineCount}</td>
           <td class="mono">${item.lastUsedAt ? new Date(item.lastUsedAt).toLocaleString() : '—'}</td>
-          <td><button class="btn ghost small" data-remove="${item.hash}">Remove</button></td>
+          <td><button class="btn ghost small" data-remove="${escapeHtml(item.hash)}">Remove</button></td>
         </tr>`).join('')}</tbody>
     </table>`;
     for (const btn of table.querySelectorAll('[data-remove]')) {
@@ -2026,15 +2520,31 @@ async function loadHistory() {
 
 /* ------------------------------- websocket ------------------------------ */
 
+let reconnectTimer = null;
+let reconnectAttempt = 0;
+
+function scheduleReconnect() {
+  clearTimeout(reconnectTimer);
+  const delay = Math.min(15000, 1500 * 2 ** Math.min(reconnectAttempt, 4));
+  reconnectAttempt += 1;
+  reconnectTimer = setTimeout(connect, delay);
+}
+
 function connect() {
+  clearTimeout(reconnectTimer);
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   socket = new WebSocket(`${protocol}//${location.host}/ws?role=control`);
   const chip = $('connChip');
 
-  socket.onopen = () => { chip.textContent = 'connected'; chip.className = 'chip ok'; };
+  socket.onopen = () => {
+    reconnectAttempt = 0;
+    chip.textContent = 'connected';
+    chip.className = 'chip ok';
+  };
   socket.onclose = () => {
-    chip.textContent = 'reconnecting'; chip.className = 'chip warn';
-    setTimeout(connect, 1500);
+    chip.textContent = 'reconnecting';
+    chip.className = 'chip warn';
+    scheduleReconnect();
   };
   socket.onerror = () => { chip.textContent = 'error'; chip.className = 'chip error'; };
   socket.onmessage = (event) => {
@@ -2046,6 +2556,253 @@ function connect() {
   };
 }
 
+/* ----------------------------- setup wizard ----------------------------- */
+
+const setupState = {
+  step: 0,
+  language: 'en',
+  themeColor: '#7cc8ff',
+  platform: 'spotify',
+  preferredProvider: 'lrclib',
+  enabledProviders: new Set(),
+  surface: 'glass',
+  providerTouched: false,
+};
+
+function renderSetupLanguage() {
+  for (const btn of document.querySelectorAll('#setupLangGrid [data-setup-lang]')) {
+    btn.classList.toggle('selected', btn.dataset.setupLang === setupState.language);
+  }
+  const activeHex = String(setupState.themeColor || '#7cc8ff').toLowerCase();
+  for (const btn of document.querySelectorAll('#setupThemeSwatches [data-setup-theme]')) {
+    btn.classList.toggle('active', btn.dataset.setupTheme?.toLowerCase() === activeHex);
+  }
+  const picker = $('setupThemeColor');
+  if (picker && picker.value.toLowerCase() !== activeHex) picker.value = activeHex;
+}
+
+function renderSetupPlatforms() {
+  const grid = $('setupPlatformGrid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  for (const platform of platformsMeta) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `setup-choice${platform.id === setupState.platform ? ' selected' : ''}`;
+    btn.dataset.setupPlatform = platform.id;
+    const title = document.createElement('span');
+    title.className = 'c-title';
+    title.textContent = platform.name;
+    btn.appendChild(title);
+    btn.addEventListener('click', () => {
+      setupState.platform = platform.id;
+      if (!setupState.providerTouched && Array.isArray(platform.prefer) && platform.prefer[0]) {
+        setupState.preferredProvider = platform.prefer[0];
+        setupState.enabledProviders.add(setupState.preferredProvider);
+      }
+      renderSetupPlatforms();
+    });
+    grid.appendChild(btn);
+  }
+}
+
+function renderSetupProviders() {
+  const pills = $('setupMainSource');
+  const list = $('setupProviderList');
+  if (!pills || !list) return;
+
+  pills.innerHTML = '';
+  for (const provider of providersMeta) {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = `setup-pill${provider.id === setupState.preferredProvider ? ' selected' : ''}`;
+    pill.textContent = provider.label;
+    pill.addEventListener('click', () => {
+      setupState.providerTouched = true;
+      setupState.preferredProvider = provider.id;
+      setupState.enabledProviders.add(provider.id);
+      renderSetupProviders();
+    });
+    pills.appendChild(pill);
+  }
+
+  list.innerHTML = '';
+  for (const provider of providersMeta) {
+    const checked = setupState.enabledProviders.has(provider.id);
+    const row = document.createElement('div');
+    row.className = 'setup-provider-row';
+
+    const info = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 't';
+    title.textContent = provider.label;
+    const desc = document.createElement('div');
+    desc.className = 'd';
+    desc.textContent = PROVIDER_NOTES[provider.id] ?? '';
+    info.append(title, desc);
+
+    const label = document.createElement('label');
+    label.className = 'switch';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = checked;
+    const track = document.createElement('span');
+    track.className = 'track';
+    label.append(input, track);
+
+    input.addEventListener('change', () => {
+      setupState.providerTouched = true;
+      if (input.checked) {
+        setupState.enabledProviders.add(provider.id);
+      } else {
+        if (setupState.enabledProviders.size <= 1) {
+          input.checked = true;
+          toast('At least one lyric source must stay enabled', true);
+          return;
+        }
+        setupState.enabledProviders.delete(provider.id);
+        if (setupState.preferredProvider === provider.id) {
+          setupState.preferredProvider = [...setupState.enabledProviders][0];
+        }
+      }
+      renderSetupProviders();
+    });
+
+    row.append(info, label);
+    list.appendChild(row);
+  }
+}
+
+function renderSetupStyles() {
+  for (const card of document.querySelectorAll('#setupStyleGrid [data-setup-surface]')) {
+    card.classList.toggle('selected', card.dataset.setupSurface === setupState.surface);
+  }
+}
+
+function renderSetupStep() {
+  const total = 4;
+  const step = Math.min(Math.max(setupState.step, 0), total - 1);
+  setupState.step = step;
+
+  for (const el of document.querySelectorAll('#setupBackdrop .setup-step')) {
+    el.classList.toggle('active', Number(el.dataset.step) === step);
+  }
+  const segs = document.querySelectorAll('#setupProgress .setup-seg');
+  segs.forEach((seg, idx) => {
+    seg.classList.toggle('done', idx < step);
+    seg.classList.toggle('active', idx === step);
+  });
+
+  $('setupBack').hidden = step === 0;
+  $('setupNext').hidden = step === total - 1;
+  $('setupFinish').hidden = step !== total - 1;
+
+  if (step === 0) renderSetupLanguage();
+  else if (step === 1) renderSetupPlatforms();
+  else if (step === 2) renderSetupProviders();
+  else if (step === 3) renderSetupStyles();
+}
+
+function openSetupWizard() {
+  if (!config) return;
+  setupState.step = 0;
+  setupState.language = normaliseLanguage(config.app?.language);
+  setupState.themeColor = config.app?.themeColor ?? localStorage.getItem(THEME_COLOR_KEY) ?? '#7cc8ff';
+  setupState.platform = config.source?.primaryPlatform ?? 'spotify';
+  setupState.preferredProvider = config.lyrics?.preferredProvider ?? 'lrclib';
+  setupState.enabledProviders = new Set(config.lyrics?.enabled ?? providersMeta.map((p) => p.id));
+  setupState.surface = config.overlay?.surface ?? 'glass';
+  setupState.providerTouched = false;
+  $('setupBackdrop').hidden = false;
+  renderSetupStep();
+}
+
+function closeSetupWizard() {
+  $('setupBackdrop').hidden = true;
+}
+
+function wireSetupWizard() {
+  for (const btn of document.querySelectorAll('#setupLangGrid [data-setup-lang]')) {
+    btn.addEventListener('click', () => {
+      setupState.language = btn.dataset.setupLang;
+      setLanguage(setupState.language);
+      renderSetupLanguage();
+    });
+  }
+
+  for (const btn of document.querySelectorAll('#setupThemeSwatches [data-setup-theme]')) {
+    btn.addEventListener('click', () => {
+      setupState.themeColor = btn.dataset.setupTheme;
+      applyThemeColor(setupState.themeColor);
+      renderSetupLanguage();
+    });
+  }
+  $('setupThemeColor')?.addEventListener('input', (e) => {
+    setupState.themeColor = e.target.value;
+    applyThemeColor(setupState.themeColor);
+    renderSetupLanguage();
+  });
+
+  for (const card of document.querySelectorAll('#setupStyleGrid [data-setup-surface]')) {
+    card.addEventListener('click', () => {
+      setupState.surface = card.dataset.setupSurface;
+      renderSetupStyles();
+    });
+  }
+
+  $('setupBack')?.addEventListener('click', () => {
+    setupState.step -= 1;
+    renderSetupStep();
+  });
+
+  $('setupNext')?.addEventListener('click', () => {
+    setupState.step += 1;
+    renderSetupStep();
+  });
+
+  $('setupSkip')?.addEventListener('click', async () => {
+    closeSetupWizard();
+    await saveConfig({ app: { setupCompleted: true } });
+  });
+
+  $('setupFinish')?.addEventListener('click', async () => {
+    const enabled = providersMeta
+      .map((p) => p.id)
+      .filter((id) => setupState.enabledProviders.has(id));
+    if (enabled.length === 0) enabled.push('lrclib');
+    if (!enabled.includes(setupState.preferredProvider)) {
+      setupState.preferredProvider = enabled[0];
+    }
+
+    await saveConfig({
+      app: {
+        language: setupState.language,
+        themeColor: setupState.themeColor,
+        setupCompleted: true,
+      },
+      source: {
+        primaryPlatform: setupState.platform,
+      },
+      lyrics: {
+        enabled,
+        preferredProvider: setupState.preferredProvider,
+      },
+      overlay: {
+        surface: setupState.surface,
+      },
+    }, 'Setup complete');
+
+    setLanguage(setupState.language);
+    renderProviders();
+    renderProviderSelects();
+    setControlsFromConfig();
+    refreshPreview();
+    closeSetupWizard();
+  });
+
+  $('runSetupBtn')?.addEventListener('click', () => openSetupWizard());
+}
+
 /* --------------------------------- boot --------------------------------- */
 
 async function boot() {
@@ -2054,24 +2811,25 @@ async function boot() {
   platformsMeta = meta.platforms;
   config = await api('/api/config');
   setLanguage(config.app?.language ?? 'en');
+  if (config.app?.themeColor) applyThemeColor(config.app.themeColor);
   if (config.overlay.idleOpacity !== undefined) overlaysIdleOpacity = config.overlay.idleOpacity;
 
   renderProviders();
   renderProviderSelects();
   setControlsFromConfig();
   wireControls();
+  wireSetupWizard();
   updateOverlayUrl();
   refreshPreview();
   refreshAutostart();
+
+  if (!config.app?.setupCompleted) openSetupWizard();
 
   connect();
   checkHealth();
   loadCache(0);
   loadHistory();
   setInterval(checkHealth, 15000);
-
-  // The overlay link must follow whichever host the panel was opened on.
-  setInterval(updateOverlayUrl, 5000);
 
   // Check for a newer release every time the panel is opened, so a published update
   // shows up without hunting for a button. 'fresh' accepts a server answer up to a

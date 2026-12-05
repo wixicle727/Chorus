@@ -35,6 +35,11 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Set up .NET 6
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '6.0.x'
+
       - name: Resolve the version
         id: version
         shell: pwsh
@@ -79,6 +84,9 @@ jobs:
 
       - name: Updater staging and swap
         run: node test/updater.js
+
+      - name: Security and regression checks
+        run: node test/remake.js
 
       # The server is started and tested inside ONE step on purpose. GitHub Actions
       # reaps a step's process tree when the step ends, so a server launched in an
@@ -224,6 +232,13 @@ jobs:
             Get-Item $artifact | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
           }
 
+      - name: Build single-file ChorusDesktop.exe
+        shell: pwsh
+        run: |
+          npm run build:desktop
+          if (-not (Test-Path "dist/ChorusDesktop.exe")) { throw "missing dist/ChorusDesktop.exe" }
+          Get-Item "dist/ChorusDesktop.exe" | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}}
+
       - name: Write release notes from the changelog
         shell: pwsh
         run: |
@@ -273,6 +288,7 @@ jobs:
           # Both artifacts: the installer for most people, the portable zip for anyone
           # who would rather not install anything.
           files: |
+            dist/ChorusDesktop.exe
             build/Chorus-${{ steps.version.outputs.value }}-Setup.exe
             build/Chorus-${{ steps.version.outputs.value }}-portable.zip
           draft: false

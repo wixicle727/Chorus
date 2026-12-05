@@ -5,6 +5,21 @@ All notable changes to Chorus are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] — 2026-12-05
+
+### Added
+
+- **Single-file desktop app (`ChorusDesktop.exe`).** A native WPF + WebView2 desktop shell with a frameless Material 3 Expressive titlebar, unified min/max/close pill controls (minimize to taskbar, close hides to tray, tray restores the desktop window), and live theme colour sync.
+- **First-time setup wizard.** Guides new users through Language, Material You Theme colour (default Sky Blue), Music platform, Lyrics sources & main source, and Lyrics display style (Solid / Translucent / Translucent white fill). Re-runnable anytime from Application settings.
+- **Material 3 Expressive redesign & dynamic Material You theme picker.** Redesigned control panel and Now Playing overlay card with segmented cards, pill controls, custom theme colour swatches, and dark/light mode support.
+- **Album-cover karaoke colour fill & dual translucent modes.** Karaoke fill can now extract vivid accent colours directly from album artwork, and lyrics support Solid, Translucent (colour fill), and Translucent (white fill only) with a transparent background.
+
+### Changed
+
+- **Rewritten Simplified & Traditional Chinese translations.** Natural, idiomatic phrasing across the control panel, setup wizard, provider descriptions, and overlays.
+- **Security, stability & anti-stutter hardening.** Fixed runaway SMTC polling/respawn loops, added CSRF/path-traversal/prototype-pollution guards, bounded caches, atomic Windows JSON writes, and exponential WebSocket reconnect backoff.
+- **Open overlays in default browser.** Opening overlay links now launches the user's Windows default browser instead of forcing Edge.
+
 ## [1.4.3] — 2026-10-21
 
 ### Added

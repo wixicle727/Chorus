@@ -39,6 +39,9 @@ export class Engine extends EventEmitterLike {
     this.registry = createRegistry(PROVIDERS);
 
     this.timer = null;
+    this.running = false;
+    this.tickInFlight = false;
+    this.bridgeFailures = 0;
     this.lookupToken = 0;
 
     this.state = {
@@ -86,23 +89,62 @@ export class Engine extends EventEmitterLike {
   }
 
   updateConfig(config) {
+    const prevInterval = Number(this.config?.smtc?.pollIntervalMs) || 500;
     this.config = config;
     this.bridge.setBaseUrl(config.smtc.url);
     this.store.updateConfig(config);
+    const nextInterval = Number(config?.smtc?.pollIntervalMs) || 500;
+    if (this.running && nextInterval !== prevInterval && !this.tickInFlight) {
+      this.scheduleNextTick();
+    }
+  }
+
+  /** Advance the timeline nonce so overlays resync immediately (e.g. after offset change). */
+  bumpTimeline() {
+    this.state.timelineNonce += 1;
+    this.emitterTick();
+  }
+
+  scheduleNextTick() {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    if (!this.running) return;
+    const baseInterval = Number(this.config?.smtc?.pollIntervalMs) || 2000;
+    // Back off when the bridge is unreachable so Chorus never hammers a wedged/restarting bridge.
+    const interval = this.bridgeFailures > 0
+      ? Math.min(15000, baseInterval * 2 ** Math.min(this.bridgeFailures, 4))
+      : baseInterval;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      this.runTickLoop();
+    }, interval);
+    if (this.timer.unref) this.timer.unref();
+  }
+
+  async runTickLoop() {
+    if (!this.running || this.tickInFlight) return;
+    this.tickInFlight = true;
+    try {
+      await this.tick();
+    } catch (err) {
+      console.error('[engine] tick failed:', err.message);
+    } finally {
+      this.tickInFlight = false;
+      if (this.running) this.scheduleNextTick();
+    }
   }
 
   start() {
-    if (this.timer) return;
-    const interval = Number(this.config.smtc.pollIntervalMs) || 500;
-    this.timer = setInterval(() => {
-      this.tick().catch((err) => console.error('[engine] tick failed:', err.message));
-    }, interval);
-    if (this.timer.unref) this.timer.unref();
-    this.tick().catch(() => {});
+    if (this.running) return;
+    this.running = true;
+    this.runTickLoop();
   }
 
   stop() {
-    if (this.timer) clearInterval(this.timer);
+    this.running = false;
+    if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
 
@@ -135,7 +177,9 @@ export class Engine extends EventEmitterLike {
     let snapshot;
     try {
       snapshot = await this.bridge.getSessions();
+      this.bridgeFailures = 0;
     } catch (err) {
+      this.bridgeFailures = Math.min(this.bridgeFailures + 1, 10);
       if (this.state.status !== EngineStatus.BRIDGE_DOWN) {
         this.state.status = EngineStatus.BRIDGE_DOWN;
         this.state.error = err.message;
@@ -168,8 +212,7 @@ export class Engine extends EventEmitterLike {
       thumbnail: s.thumbnail,
     }));
 
-    const configForSelection = { ...this.config, __currentSessionId: snapshot.currentSessionId };
-    const chosen = selectSession(snapshot.sessions, configForSelection);
+    const chosen = selectSession(snapshot.sessions, this.config, snapshot.currentSessionId);
 
     if (!chosen) {
       this.state.status = EngineStatus.IDLE;
@@ -230,6 +273,11 @@ export class Engine extends EventEmitterLike {
     this.state.provider = null;
     this.state.providerLabel = null;
     this.state.fromCache = false;
+    this.state.manual = false;
+    this.state.viaFallback = false;
+    this.state.estimated = false;
+    this.state.blankUntilNextTrack = false;
+    this.state.fallbackReason = null;
     this.currentTrackId = cacheKey(track);
     this.lastEmittedIndex = -2;
     // Drop the previous track's provider cover immediately. Keeping it would show the last
@@ -395,6 +443,7 @@ export class Engine extends EventEmitterLike {
         : Boolean(payload.viaFallback);
     this.state.timelineNonce += 1;
     this.emitState({ reason: 'track-resolved', full: true });
+    if (this.state.track) this.ensureProviderCover(this.state.track);
   }
 
   /**
@@ -554,6 +603,10 @@ export class Engine extends EventEmitterLike {
    * Lookups are cached per track, including failures, so a track without artwork anywhere
    * is asked about once rather than on every poll.
    */
+  /**
+   * Pure read of the current track's cover art (never triggers side-effect fetches).
+   * Player SMTC artwork wins; otherwise returns a resolved provider cover if available.
+   */
   coverFor(track) {
     if (!track) return null;
 
@@ -568,36 +621,69 @@ export class Engine extends EventEmitterLike {
       return this.coverFallback;
     }
 
-    this.requestProviderCover(id, track);
+    // Only request once a provider & candidate are resolved; never poison the cache
+    // with null while a track is still searching.
+    if (this.state.provider && this.state.candidate) {
+      this.requestProviderCover(id, track);
+    }
     return this.coverFallback;
   }
 
+  /** Trigger a provider cover fetch explicitly after lyrics resolve, if the player sent no artwork. */
+  ensureProviderCover(track) {
+    if (!track) return;
+    const fromPlayer =
+      this.state.sessions.find((s) => s.appId === track.appId)?.thumbnail ?? null;
+    if (fromPlayer) return;
+
+    const id = this.currentTrackId ?? cacheKey(track);
+    if (this.coverCache.has(id)) {
+      const cached = this.coverCache.get(id);
+      if (cached && cached !== 'pending' && this.coverFallback !== cached) {
+        this.coverFallback = cached;
+        this.emitState({ reason: 'cover', full: true });
+      }
+      return;
+    }
+
+    this.requestProviderCover(id, track);
+  }
+
+  setCoverCache(id, value) {
+    const MAX_COVER_CACHE = 100;
+    this.coverCache.set(id, value);
+    if (this.coverCache.size > MAX_COVER_CACHE) {
+      const oldestKey = this.coverCache.keys().next().value;
+      if (oldestKey !== undefined) this.coverCache.delete(oldestKey);
+    }
+  }
+
   requestProviderCover(id, track) {
-    this.coverCache.set(id, 'pending');
     const providerId = this.state.provider;
     const candidate = this.state.candidate;
     const provider = providerId ? this.registry.get(providerId) : null;
 
-    // Only providers that implement it, and only for the candidate that actually matched —
-    // guessing from the title would risk attaching the wrong album's artwork.
-    if (!provider?.fetchCover || !candidate) {
-      this.coverCache.set(id, null);
+    // Only cache null when we actually know a resolved provider has no cover capability.
+    if (!provider || !candidate) return;
+    if (!provider.fetchCover) {
+      this.setCoverCache(id, null);
       return;
     }
 
+    this.setCoverCache(id, 'pending');
     provider
       .fetchCover(candidate)
       .then((url) => {
         const value = typeof url === 'string' && url ? url : null;
-        this.coverCache.set(id, value);
-        if (value) {
+        this.setCoverCache(id, value);
+        // Guard against stale async responses after the user has skipped to a new track.
+        if (value && id === this.currentTrackId) {
           this.coverFallback = value;
           this.emitState({ reason: 'cover', full: true });
         }
       })
       .catch(() => {
-        // Artwork is optional: never let it disturb playback or lyrics.
-        this.coverCache.set(id, null);
+        this.setCoverCache(id, null);
       });
   }
 
@@ -699,6 +785,14 @@ export class Engine extends EventEmitterLike {
       // Presentation settings travel with every full snapshot so the OBS browser
       // source picks up control-panel changes live, without a page reload.
       settings: this.config.overlay,
+      language: this.config.app?.language ?? 'en',
+      glass: {
+        blurPx: this.config.overlay.glassBlurPx,
+        opacity: this.config.overlay.glassOpacity,
+        textOpacity: this.config.overlay.glassTextOpacity,
+        radiusPx: this.config.overlay.glassRadiusPx,
+        insetPx: this.config.overlay.glassInsetPx,
+      },
       /**
        * Settings for the universal now-playing overlay.
        *

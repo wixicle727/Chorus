@@ -1,14 +1,17 @@
 /**
- * A minimal RFC 6455 WebSocket server, so the app has zero npm dependencies.
+ * Minimal RFC 6455 WebSocket server with zero npm dependencies.
  *
- * Only the subset this app needs is implemented: the opening handshake, text
- * frames (including continuation), ping/pong, and close. No compression and no
- * client masking enforcement beyond what the spec requires of servers.
+ * Hardened against oversized frames, unbounded fragmentation, oversized close
+ * reasons, and cross-site WebSocket hijacking (CSWSH).
  */
 
 import crypto from 'node:crypto';
+import { isAllowedLocalRequest } from './security.js';
 
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const MAX_FRAME_BYTES = 16 * 1024 * 1024;
+const MAX_FRAGMENTS = 1024;
+const MAX_CLOSE_REASON_BYTES = 123;
 
 const OPCODE = {
   CONTINUATION: 0x0,
@@ -50,14 +53,34 @@ class FrameDecoder {
     this.buffer = Buffer.alloc(0);
     this.onFrame = onFrame;
     this.fragments = [];
+    this.fragmentBytes = 0;
+    this.fragmentOpcode = null;
+    this.failed = false;
+  }
+
+  reset() {
+    this.buffer = Buffer.alloc(0);
+    this.fragments = [];
+    this.fragmentBytes = 0;
     this.fragmentOpcode = null;
   }
 
+  fail(code, message) {
+    this.failed = true;
+    this.reset();
+    this.onFrame({ type: 'error', code, message });
+  }
+
   push(chunk) {
+    if (this.failed) return;
+    if (this.buffer.length + chunk.length > MAX_FRAME_BYTES + 16) {
+      this.fail(1009, 'buffer overflow');
+      return;
+    }
     this.buffer = this.buffer.length === 0 ? chunk : Buffer.concat([this.buffer, chunk]);
-    // Loop while a whole frame is available.
+
     for (;;) {
-      if (this.buffer.length < 2) return;
+      if (this.failed || this.buffer.length < 2) return;
       const first = this.buffer[0];
       const second = this.buffer[1];
       const fin = (first & 0x80) !== 0;
@@ -73,8 +96,8 @@ class FrameDecoder {
       } else if (length === 127) {
         if (this.buffer.length < offset + 8) return;
         const big = this.buffer.readBigUInt64BE(offset);
-        if (big > BigInt(16 * 1024 * 1024)) {
-          this.onFrame({ type: 'error', message: 'frame too large' });
+        if (big > BigInt(MAX_FRAME_BYTES)) {
+          this.fail(1009, 'frame too large');
           return;
         }
         length = Number(big);
@@ -116,22 +139,40 @@ class FrameDecoder {
       return;
     }
     if (opcode === OPCODE.CONTINUATION) {
+      if (this.fragmentOpcode === null) {
+        this.fail(1002, 'unexpected continuation frame');
+        return;
+      }
+      this.fragmentBytes += payload.length;
+      if (this.fragments.length >= MAX_FRAGMENTS || this.fragmentBytes > MAX_FRAME_BYTES) {
+        this.fail(1009, 'fragmented message too large');
+        return;
+      }
       this.fragments.push(payload);
       if (!fin) return;
       const full = Buffer.concat(this.fragments);
       const originalOpcode = this.fragmentOpcode;
       this.fragments = [];
+      this.fragmentBytes = 0;
       this.fragmentOpcode = null;
       this.emitMessage(originalOpcode, full);
       return;
     }
-    // TEXT or BINARY
-    if (!fin) {
-      this.fragmentOpcode = opcode;
-      this.fragments = [payload];
+    if (opcode === OPCODE.TEXT || opcode === OPCODE.BINARY) {
+      if (!fin) {
+        if (this.fragmentOpcode !== null) {
+          this.fail(1002, 'interleaved fragmented message');
+          return;
+        }
+        this.fragmentOpcode = opcode;
+        this.fragments = [payload];
+        this.fragmentBytes = payload.length;
+        return;
+      }
+      this.emitMessage(opcode, payload);
       return;
     }
-    this.emitMessage(opcode, payload);
+    this.fail(1002, 'unsupported opcode');
   }
 
   emitMessage(opcode, payload) {
@@ -191,6 +232,9 @@ export class WebSocketConnection {
       case 'close':
         this.close(1000);
         break;
+      case 'error':
+        this.close(frame.code ?? 1009, frame.message ?? 'protocol error');
+        break;
       default:
         break;
     }
@@ -201,15 +245,20 @@ export class WebSocketConnection {
     return this;
   }
 
-  sendFrame(payload, opcode) {
+  /** Write a pre-encoded WebSocket frame buffer directly to the socket. */
+  sendRawFrame(frameBuffer) {
     if (this.closed) return false;
     try {
-      this.socket.write(encodeFrame(payload, opcode));
+      this.socket.write(frameBuffer);
       return true;
     } catch {
       this.finish();
       return false;
     }
+  }
+
+  sendFrame(payload, opcode) {
+    return this.sendRawFrame(encodeFrame(payload, opcode));
   }
 
   /** Send a JSON message. */
@@ -223,7 +272,10 @@ export class WebSocketConnection {
 
   close(code = 1000, reason = '') {
     if (this.closed) return;
-    const reasonBuf = Buffer.from(String(reason), 'utf8');
+    let reasonBuf = Buffer.from(String(reason), 'utf8');
+    if (reasonBuf.length > MAX_CLOSE_REASON_BYTES) {
+      reasonBuf = reasonBuf.subarray(0, MAX_CLOSE_REASON_BYTES);
+    }
     const payload = Buffer.alloc(2 + reasonBuf.length);
     payload.writeUInt16BE(code, 0);
     reasonBuf.copy(payload, 2);
@@ -239,6 +291,7 @@ export class WebSocketConnection {
   finish() {
     if (this.closed) return;
     this.closed = true;
+    this.decoder.reset();
     for (const handler of this.handlers.close) {
       try {
         handler(this);
@@ -267,6 +320,12 @@ export class WebSocketServer {
       return false;
     }
     if (url.pathname !== this.path) return false;
+
+    if (!isAllowedLocalRequest(req)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return true;
+    }
 
     const key = req.headers['sec-websocket-key'];
     const upgrade = String(req.headers.upgrade ?? '').toLowerCase();
@@ -302,22 +361,14 @@ export class WebSocketServer {
 
   broadcast(payload, filter = null) {
     const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    const frame = encodeFrame(text, OPCODE.TEXT);
     for (const client of this.clients) {
       if (client.closed) continue;
       if (filter && !filter(client)) continue;
-      client.sendFrame(text, OPCODE.TEXT);
+      client.sendRawFrame(frame);
     }
   }
 
-  /**
-   * Keep connections alive without punishing a client that is merely busy.
-   *
-   * A single missed pong used to close the socket, which is dangerous for the
-   * OBS browser source: when the OBS window loses focus, Chromium throttles the
-   * page and its pong can be delayed past the interval, so the overlay would be
-   * disconnected for no real reason. Three consecutive misses are required
-   * before a client is treated as dead.
-   */
   startHeartbeat() {
     if (this.timer) return;
     const MISSES_BEFORE_CLOSE = 3;

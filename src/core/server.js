@@ -1,61 +1,33 @@
 /**
  * HTTP + WebSocket server.
  *
- * Serves the control panel and the OBS overlay from the same origin, exposes a
- * small JSON API, and pushes live state over /ws.
- *
- * Endpoints
- *   GET  /                      -> redirect to /control
- *   GET  /control               control panel
- *   GET  /overlay               OBS browser-source lyrics page
- *   GET  /api/health            liveness + versions
- *   GET  /api/config            current settings
- *   PUT  /api/config            merge a settings patch
- *   GET  /api/state             full current state snapshot
- *   GET  /api/sessions          raw smtc-bridge sessions
- *   GET  /api/providers         provider metadata
- *   GET  /api/cache             paginated lyric cache listing
- *   DELETE /api/cache           clear the lyric cache
- *   DELETE /api/cache/:hash     remove one entry
- *   GET  /api/history           recent tracks
- *   DELETE /api/history         clear history
- *   POST /api/refresh           re-resolve the current track (bypass cache)
- *   POST /api/resync            poll the player now and re-broadcast
- *   POST /api/candidate         apply a specific search candidate
- *   POST /api/manual            apply pasted LRC
- *   POST /api/offset            nudge the lyric offset
- *   POST /api/override/clear    forget the manual override for this track
- *   GET  /api/lrc               download the current lyrics as .lrc
- *
- * WS   /ws?role=overlay|control
+ * Serves the control panel and OBS overlays from the same origin, exposes the
+ * local JSON API with loopback CSRF protection, and broadcasts pre-encoded
+ * WebSocket frames scoped per client role/scope.
  */
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { ROOT, VERSION, loadConfig, saveConfig, applyPatch, PLATFORMS, PROVIDER_LABELS } from '../config.js';
-import { WebSocketServer } from './websocket.js';
+import { ROOT, VERSION, saveConfig, applyPatch, PLATFORMS, PROVIDER_LABELS } from '../config.js';
+import { WebSocketServer, encodeFrame, OPCODE } from './websocket.js';
 import { webAssets } from './embedded.js';
 import { LOG_DIR } from './paths.js';
 import { checkForUpdate } from './update.js';
 import { stageUpdate, applyStagedUpdate, updateProgress } from './updater.js';
-import { toLrcText } from './lrc.js';
+import { buildLyricDoc, mergeLyrics, toLrcText } from './lrc.js';
 import { getAutostartStatus, enableAutostart, disableAutostart } from './autostart.js';
+import { createRegistry, resolveLyrics } from './match.js';
+import { PROVIDERS } from '../providers/index.js';
+import { isValidCacheHash } from './fs-utils.js';
+import { isAllowedLocalRequest, isSafeHttpUrl, resolveSafePath } from './security.js';
 
 const WEB_DIR = path.join(ROOT, 'web');
-
-/**
- * How stale a cached update answer may be when the panel is opened. Opening the panel
- * asks for a fresh check, but reloading it in a loop must not spend a GitHub request
- * each time (unauthenticated calls are limited to 60 per hour).
- */
 const FRESH_CHECK_MS = 60 * 1000;
-
-/**
- * Front-end files carried inside a bundled executable, keyed by request path.
- * Null when running from source, in which case `web/` is read from disk.
- */
 const webAssetMap = webAssets();
+const probeRegistry = createRegistry(PROVIDERS);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -69,6 +41,8 @@ const MIME = {
   '.woff2': 'font/woff2',
   '.ico': 'image/x-icon',
 };
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'DELETE', 'PATCH']);
 
 function sendJson(res, status, body) {
   const text = JSON.stringify(body);
@@ -117,10 +91,6 @@ async function readBody(req, limitBytes = 2 * 1024 * 1024) {
 
 /**
  * Serve a file from web/, refusing anything that escapes the directory.
- *
- * Inside a bundled Chorus.exe the front-end is embedded and served straight from
- * memory, so the executable needs no files beside it. From a source checkout the
- * files are read from disk as before.
  */
 function serveStatic(res, relativePath, { download = null } = {}) {
   const normalised = String(relativePath).replace(/\\/g, '/').replace(/^\/+/, '');
@@ -129,7 +99,6 @@ function serveStatic(res, relativePath, { download = null } = {}) {
     const headers = {
       'Content-Type': MIME[extension] ?? 'application/octet-stream',
       'Content-Length': data.length,
-      // The overlay must never serve a stale cached page while the user is tuning it.
       'Cache-Control': 'no-cache',
     };
     if (download) headers['Content-Disposition'] = `attachment; filename="${download}"`;
@@ -137,39 +106,56 @@ function serveStatic(res, relativePath, { download = null } = {}) {
     res.end(data);
   };
 
-  // Embedded first: in a packaged build this is the only source.
   const embedded = webAssetMap?.get(normalised);
   if (embedded) {
     respond(embedded, path.extname(normalised).toLowerCase());
     return;
   }
 
-  const target = path.resolve(WEB_DIR, relativePath);
-  if (!target.startsWith(WEB_DIR)) {
+  const target = resolveSafePath(WEB_DIR, normalised);
+  if (!target) {
     sendText(res, 403, 'forbidden');
     return;
   }
   fs.readFile(target, (err, data) => {
     if (err) {
-      sendText(res, 404, `not found: /${relativePath}`);
+      sendText(res, 404, `not found: /${normalised}`);
       return;
     }
     respond(data, path.extname(target).toLowerCase());
   });
 }
 
+/** Trim lyric document fields for clients that only care about now-playing metadata. */
+function payloadForScope(payload, { role, scope }) {
+  if (scope === 'now-playing') {
+    const { lyrics, ...rest } = payload;
+    return {
+      ...rest,
+      lyrics: lyrics
+        ? { status: lyrics.status, offsetMs: lyrics.offsetMs, lineCount: lyrics.lineCount }
+        : undefined,
+    };
+  }
+  if (role === 'overlay' && !payload.full) {
+    const { lyrics, ...rest } = payload;
+    return { ...rest, lyrics: lyrics ? { ...lyrics, lines: undefined } : undefined };
+  }
+  return payload;
+}
+
 export function createServer({ engine, store, getConfig, setConfig, onShutdown = null }) {
   const ws = new WebSocketServer({ path: '/ws' });
-
-  /** Which role each socket is, so the overlay can be told apart from the panel. */
-  const roles = new WeakMap();
+  const clientMeta = new WeakMap();
 
   ws.onConnection = (connection) => {
     const role = connection.query?.get('role') === 'overlay' ? 'overlay' : 'control';
-    roles.set(connection, role);
-    connection.send({ type: 'hello', role, serverTime: Date.now() });
-    // New clients immediately get the full picture.
-    connection.send(engine.snapshot({ full: true }));
+    const scope = connection.query?.get('scope') === 'now-playing' ? 'now-playing' : 'full';
+    const meta = { role, scope };
+    clientMeta.set(connection, meta);
+    connection.send({ type: 'hello', role, scope, serverTime: Date.now() });
+    const initial = engine.snapshot({ full: scope !== 'now-playing' });
+    connection.send(payloadForScope({ ...initial, full: true }, meta));
     connection.on('message', (text) => {
       let message;
       try {
@@ -196,18 +182,25 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
     }
   }
 
-  /** Push state to every socket, but only send `lines` to clients that need them. */
-  const onEngineState = (event, payload) => {
+  /** Pre-encode each distinct client-scope payload once per broadcast tick. */
+  const onEngineState = (_event, payload) => {
+    if (ws.size === 0) return;
+    const frameCache = new Map();
     for (const client of ws.clients) {
-      const role = roles.get(client) ?? 'control';
-      // The control panel always wants the full payload; the overlay only needs
-      // the line array when it actually changed.
-      if (role === 'overlay' && !payload.full) {
-        const { lyrics, ...rest } = payload;
-        client.send({ ...rest, lyrics: { ...lyrics, lines: undefined } });
-      } else {
-        client.send(payload);
+      if (client.closed) continue;
+      const meta = clientMeta.get(client) ?? { role: 'control', scope: 'full' };
+      const bucket = meta.scope === 'now-playing'
+        ? 'now-playing'
+        : meta.role === 'overlay' && !payload.full
+          ? 'overlay-delta'
+          : 'full';
+      let frame = frameCache.get(bucket);
+      if (!frame) {
+        const shaped = payloadForScope(payload, meta);
+        frame = encodeFrame(JSON.stringify(shaped), OPCODE.TEXT);
+        frameCache.set(bucket, frame);
       }
+      client.sendRawFrame(frame);
     }
   };
   engine.subscribe(onEngineState);
@@ -224,6 +217,12 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
     const { pathname } = url;
     const method = req.method ?? 'GET';
 
+    // Guard all state-mutating API endpoints against cross-site browser requests (CSRF).
+    if (MUTATING_METHODS.has(method) && !isAllowedLocalRequest(req)) {
+      sendJson(res, 403, { ok: false, error: 'cross-origin request blocked' });
+      return;
+    }
+
     try {
       // ------------------------------- pages -------------------------------
       if (method === 'GET' && (pathname === '/' || pathname === '/control' || pathname === '/control/')) {
@@ -234,13 +233,10 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
         serveStatic(res, 'overlay.html');
         return;
       }
-      // The universal now-playing overlay: cover art, title, artist and progress.
-      // Both spellings are accepted because "now-playing" reads naturally in OBS and
-      // "nowplaying" matches the file name.
       if (
-        method === 'GET' &&
-        (pathname === '/nowplaying' || pathname === '/nowplaying/' ||
-         pathname === '/now-playing' || pathname === '/now-playing/')
+        method === 'GET'
+        && (pathname === '/nowplaying' || pathname === '/nowplaying/'
+          || pathname === '/now-playing' || pathname === '/now-playing/')
       ) {
         serveStatic(res, 'nowplaying.html');
         return;
@@ -269,17 +265,11 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
       }
 
       if (pathname === '/api/log' && method === 'GET') {
-        // Tail of the launcher log, so the control panel can show what the
-        // hidden background server has been saying.
         const logPath = path.join(LOG_DIR, 'chorus.log');
         const requestedLines = Number(url.searchParams.get('lines') ?? 200);
         const maxLines = Math.min(Math.max(requestedLines || 200, 10), 2000);
-        if (!fs.existsSync(logPath)) {
-          sendJson(res, 200, { ok: true, path: logPath, exists: false, lines: [] });
-          return;
-        }
         try {
-          const text = fs.readFileSync(logPath, 'utf8');
+          const text = await fsp.readFile(logPath, 'utf8');
           const all = text.split(/\r?\n/);
           sendJson(res, 200, {
             ok: true,
@@ -289,15 +279,16 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
             lines: all.slice(Math.max(0, all.length - maxLines)),
           });
         } catch (err) {
-          sendJson(res, 500, { ok: false, error: `could not read the log: ${err.message}` });
+          if (err.code === 'ENOENT') {
+            sendJson(res, 200, { ok: true, path: logPath, exists: false, lines: [] });
+          } else {
+            sendJson(res, 500, { ok: false, error: `could not read the log: ${err.message}` });
+          }
         }
         return;
       }
 
       if (pathname === '/api/update' && method === 'GET') {
-        // `?force=1` ignores the cache, for the panel's explicit "Check now" button.
-        // `?fresh=1` only insists the answer be recent, which is what opening the
-        // panel asks for: a reload fifty times in a row costs one GitHub request.
         const force = url.searchParams.get('force') === '1';
         const fresh = url.searchParams.get('fresh') === '1';
         const result = await checkForUpdate(fresh && !force ? { maxAgeMs: FRESH_CHECK_MS } : { force });
@@ -306,23 +297,17 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
       }
 
       if (pathname === '/api/update/progress' && method === 'GET') {
-        // Polled while an update downloads, because that can take minutes and the
-        // socket only carries playback state.
         sendJson(res, 200, { ok: true, ...updateProgress() });
         return;
       }
 
       if (pathname === '/api/update/apply' && method === 'POST') {
-        // Downloads the newer release and stages it. The response is sent before the
-        // swap starts so the panel can show what is about to happen.
         const staged = await stageUpdate({ pid: process.pid });
         if (!staged.ok) {
           sendJson(res, 400, staged);
           return;
         }
         sendJson(res, 200, staged);
-        // Give the response time to flush, then hand over. The helper waits for this
-        // process to exit before replacing any file.
         setTimeout(() => {
           applyStagedUpdate(staged);
           setTimeout(() => {
@@ -346,8 +331,26 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
         }
       }
 
+      if (pathname === '/api/open-external' && method === 'POST') {
+        const body = await readBody(req);
+        const targetUrl = String(body?.url ?? '').trim();
+        if (!isSafeHttpUrl(targetUrl)) {
+          sendJson(res, 400, { ok: false, error: 'only http(s) URLs are allowed' });
+          return;
+        }
+        if (process.platform === 'win32') {
+          // rundll32 url.dll,FileProtocolHandler opens the OS default browser directly
+          // without cmd.exe shell parsing (preserving '&' in query strings safely).
+          spawn('rundll32.exe', ['url.dll,FileProtocolHandler', targetUrl], {
+            detached: true,
+            stdio: 'ignore',
+          }).unref();
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
       if (pathname === '/api/shutdown' && method === 'POST') {
-        // Used by `--quit` and the tray's Quit action to stop a detached server.
         sendJson(res, 200, { ok: true, message: 'Chorus is shutting down' });
         if (typeof onShutdown === 'function') setTimeout(() => onShutdown(), 120);
         else setTimeout(() => process.exit(0), 120);
@@ -407,7 +410,11 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
       }
 
       if (pathname.startsWith('/api/cache/') && method === 'DELETE') {
-        const hash = pathname.slice('/api/cache/'.length);
+        const hash = decodeURIComponent(pathname.slice('/api/cache/'.length));
+        if (!isValidCacheHash(hash)) {
+          sendJson(res, 400, { ok: false, error: 'invalid cache hash' });
+          return;
+        }
         store.remove(hash);
         sendJson(res, 200, { ok: true, stats: store.stats() });
         return;
@@ -432,33 +439,18 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
         return;
       }
 
-      /**
-       * Re-read the player immediately and re-broadcast.
-       *
-       * Distinct from /api/refresh: that one re-searches lyrics for the track the engine
-       * already knows, so it does nothing when the engine's idea of the track is itself
-       * stale. This forces a poll first, which is what "Refresh status" means.
-       */
       if (pathname === '/api/resync' && method === 'POST') {
         const result = await engine.resync();
         sendJson(res, 200, result);
         return;
       }
 
-      /**
-       * Search every enabled provider for an arbitrary track.
-       * Used by the control panel's "test a track" box and by the test suite;
-       * it never disturbs what is currently playing.
-       */
       if (pathname === '/api/probe' && method === 'POST') {
         const body = await readBody(req);
         if (!body?.title) {
           sendJson(res, 400, { ok: false, error: 'title is required' });
           return;
         }
-        const { createRegistry, resolveLyrics } = await import('./match.js');
-        const { PROVIDERS } = await import('../providers/index.js');
-        const { mergeLyrics, buildLyricDoc } = await import('./lrc.js');
         const track = {
           title: String(body.title),
           artist: String(body.artist ?? ''),
@@ -467,7 +459,7 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
         };
         const settings = { ...getConfig().lyrics, ...(body.settings ?? {}) };
         const candidates = [];
-        const result = await resolveLyrics(createRegistry(PROVIDERS), track, settings, {
+        const result = await resolveLyrics(probeRegistry, track, settings, {
           onCandidate: (c) => candidates.push(c),
         });
         const lines = result.candidate
@@ -546,8 +538,7 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
         setConfig(next);
         saveConfig(next);
         engine.updateConfig(next);
-        engine.state.timelineNonce += 1;
-        engine.emitState({ reason: 'offset', full: false });
+        engine.bumpTimeline();
         sendJson(res, 200, { ok: true, offsetMs: next.window.offsetMs });
         return;
       }
@@ -563,8 +554,7 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
         setConfig(next);
         saveConfig(next);
         engine.updateConfig(next);
-        engine.state.timelineNonce += 1;
-        engine.emitState({ reason: 'offset', full: false });
+        engine.bumpTimeline();
         sendJson(res, 200, { ok: true, offsetMs: next.window.offsetMs });
         return;
       }
@@ -602,7 +592,6 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
       // ------------------------------- static ------------------------------
       if (method === 'GET') {
         const relative = pathname.replace(/^\/+/, '');
-        // Unknown /api/* paths must 404 as JSON rather than falling through.
         if (relative.startsWith('api/')) {
           sendJson(res, 404, { ok: false, error: `unknown endpoint /${relative}` });
           return;
@@ -622,7 +611,6 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
     }
   });
 
-  // WebSocket upgrade shares the same port and process.
   server.on('upgrade', (req, socket) => {
     if (!ws.handleUpgrade(req, socket)) {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
@@ -630,22 +618,23 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
     }
   });
 
-  server.on('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
-      console.error(`\n  Port is already in use. Close whatever is using it, or change server.port in data/config.json.\n`);
-      process.exit(1);
-    }
-    throw err;
-  });
-
   return {
     server,
     ws,
     listen(port, host) {
       return new Promise((resolve, reject) => {
-        server.once('error', reject);
+        const onStartError = (err) => {
+          if (err.code === 'EADDRINUSE') {
+            err.message = `Port ${port} is already in use. Close whatever is using it, or change server.port in data/config.json.`;
+          }
+          reject(err);
+        };
+        server.once('error', onStartError);
         server.listen(port, host, () => {
-          server.removeListener('error', reject);
+          server.removeListener('error', onStartError);
+          server.on('error', (err) => {
+            console.error('[http] server error:', err.message);
+          });
           ws.startHeartbeat();
           resolve(server.address());
         });
@@ -655,6 +644,7 @@ export function createServer({ engine, store, getConfig, setConfig, onShutdown =
       ws.stopHeartbeat();
       for (const client of ws.clients) client.close(1001, 'server shutting down');
       engine.unsubscribe(onEngineState);
+      store.flush();
       return new Promise((resolve) => server.close(resolve));
     },
   };

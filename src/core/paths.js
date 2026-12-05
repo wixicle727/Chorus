@@ -1,23 +1,52 @@
 /**
- * Where Chorus keeps its runtime data: settings, lyric cache, history, logs.
+ * Single source of truth for application root, version, and runtime data paths.
  *
- * Preference order:
- *   1. CHORUS_DATA_DIR                explicit override, used by the tray helper and tests
- *   2. data/ beside the executable    the installed and portable case: everything the app
- *                                     owns sits inside its own folder
- *   3. %LOCALAPPDATA%\Chorus\data     fallback for a read-only install location, which is
- *                                     what a "Program Files" install without elevation is
- *
- * Step 2 is only used when it is actually writable, which is checked once at startup by
- * attempting to create the folder. Without that check an all-users install would fail to
- * save settings at all rather than quietly working.
+ * Preference order for runtime data:
+ *   1. CHORUS_DATA_DIR                explicit override (tray helper and tests)
+ *   2. data/ beside the executable    installed and portable case
+ *   3. %LOCALAPPDATA%\Chorus\data     fallback for read-only install locations
  */
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { ROOT } from '../config.js';
+import { isEmbedded, readEmbedded } from './embedded.js';
+
+/** Where `src/` lives in a source checkout or unpacked executable cache. */
+const SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/**
+ * The application root.
+ * Inside a bundled executable, use the executable's folder so `data/` stays portable.
+ */
+export const ROOT = isEmbedded() ? path.dirname(process.execPath) : path.resolve(SRC_DIR, '..');
+
+/** Application version, resolved once from embedded or on-disk package.json. */
+export const VERSION = (() => {
+  const sources = [];
+  try {
+    const embedded = readEmbedded('package.json', 'utf8');
+    if (embedded) sources.push(embedded);
+  } catch {
+    /* not embedded */
+  }
+  try {
+    sources.push(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  } catch {
+    /* no package.json beside executable */
+  }
+  for (const text of sources) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed.version) return parsed.version;
+    } catch {
+      /* try next source */
+    }
+  }
+  return '0.0.0';
+})();
 
 function localAppData() {
   return process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
@@ -27,7 +56,7 @@ function localAppData() {
 function isWritable(dir) {
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const probe = path.join(dir, '.chorus-write-test');
+    const probe = path.join(dir, `.chorus-write-test-${process.pid}`);
     fs.writeFileSync(probe, 'ok');
     fs.unlinkSync(probe);
     return true;
@@ -40,7 +69,6 @@ function resolveDataDir() {
   const override = process.env.CHORUS_DATA_DIR;
   if (override) return override;
 
-  // Inside the app's own folder, which is what an installer creates.
   const beside = path.join(ROOT, 'data');
   if (isWritable(beside)) return beside;
 
@@ -51,7 +79,6 @@ function resolveDataDir() {
     /* fall through */
   }
 
-  // Nothing is writable; return the intended location so error messages are sensible.
   return beside;
 }
 

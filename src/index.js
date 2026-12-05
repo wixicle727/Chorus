@@ -179,12 +179,36 @@ function banner(address, bridgeStatus = {}) {
   return base;
 }
 
+/** Open the control panel as a standalone desktop app window (Edge/Chrome --app), falling back to default browser. */
 function openBrowser(url) {
   if (process.platform !== 'win32') return;
   try {
+    const candidates = [
+      path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+      path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    ];
+    const browserExe = candidates.find((p) => fs.existsSync(p));
+    if (browserExe) {
+      const profileDir = path.join(DATA_DIR, 'window-profile');
+      spawn(
+        browserExe,
+        [
+          `--app=${url}`,
+          '--window-size=1180,860',
+          `--user-data-dir=${profileDir}`,
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--disable-features=Translate',
+        ],
+        { detached: true, stdio: 'ignore' },
+      ).unref();
+      return;
+    }
     spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
   } catch {
-    /* opening a browser is a convenience, never a failure */
+    /* opening the window is a convenience, never a failure */
   }
 }
 
@@ -245,6 +269,7 @@ async function shutdown(reason) {
   shuttingDown = true;
   log.tagged(`Shutting down (${reason})`);
   engine.stop();
+  store.flush();
   // Stop the bundled bridge too, but never a foreign one we merely adopted.
   bridge.stop();
   clearPidFile();
